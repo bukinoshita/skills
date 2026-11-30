@@ -197,7 +197,7 @@ const describeGithub = ({
         "Then find the repository:",
         [
           "- If the owner named it, it is that one.",
-          "- If you are in a checkout of the app, it is the repository of that checkout: its remotes name it.",
+          "- If you are in a checkout of what looks like the app, it is the repository of that checkout: its remotes name it.",
           "- Otherwise ask the owner which repository holds the app. List the ones that you can see on GitHub, and say which one you think it is. Do not choose for them, and do not go on before they answer.",
         ].join("\n"),
         "The folder you are in is not the codebase, unless it is a checkout of that repository. When it is not, its files stay as they are, whatever they hold: do not use them for this setup, and do not change them.",
@@ -222,9 +222,10 @@ const describeAccess = ({
   }
 
   const { host } = new URL(resend.apiUrl);
-  const envFile = usesGithub
-    ? "your checkout of the repository, such as `.env.local`. Do not take a key from another project, even the one you were started in: it may be for another Resend account."
-    : "the project, such as `.env.local`.";
+  const project = usesGithub
+    ? "your checkout of the repository"
+    : "the project";
+  const envFile = `${project}, such as \`.env.local\`.${usesGithub ? " Do not take a key from another project, even the one you were started in: it may be for another Resend account." : ""}`;
 
   return [
     "**Resend.** Use the access you already have to the Resend account of the owner. Take the first of these that you have:",
@@ -233,10 +234,10 @@ const describeAccess = ({
       "2. The Resend CLI, if `resend` is installed and has an API key.",
       `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of ${envFile} Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
     ].join("\n"),
-    `If you have none of them, connect the Resend MCP server yourself. It is at \`${mcpServer}\`, and ${mcpGuide} says how to add it where you run. It signs in in the browser of the owner, without a key: ask them to approve it.`,
+    `If you have none of them, connect the Resend MCP server yourself. It is at \`${mcpServer}\`, and ${mcpGuide} says how to add it where you run. It signs in in the browser of the owner, without a key: ask them to approve it. If the place you run in cannot add an MCP server, ask the owner for an API key with full access instead: they put it in your environment or in the local env file of ${project}, never in the chat.`,
     `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
     "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
-    `If you cannot list the domains, the access is missing or is not enough: get it, as above. If you still cannot, even with the owner, stop. Tell them the exact failure, without the key. They can also put an API key with full access in your environment, or do the whole setup in the browser, without you: ${setupUrl}`,
+    `If you cannot list the domains, the access is missing or is not enough: get it, as above. If you still cannot, even with the owner, stop. Tell them the exact failure, without the key. They can also do the whole setup in the browser, without you: ${setupUrl}`,
   ];
 };
 
@@ -254,8 +255,8 @@ const describeConnect = (plan: Plan): readonly string[] => {
     [
       "- Use the access you already have.",
       "- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.",
-      "- Ask the owner only for what only they can do, such as approving a request or signing in in their browser. Ask for all of it in one message, tell them exactly what to do, wait for them, then go on.",
-      "- Never ask for a password, a key or a token in the chat, and never create one.",
+      `- Ask the owner only for what you cannot do without them, such as ${join(["approving a request", "signing in in their browser", ...(usesGithub ? ["naming the repository"] : [])], "or")}. Go through this whole step first, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.`,
+      "- Never ask for a password, a key or a token in the chat. Never create an API key or an access token yourself: a sign-in that the owner approves gives you the access.",
     ].join("\n"),
     ...describeGithub(plan),
     ...describeAccess(plan),

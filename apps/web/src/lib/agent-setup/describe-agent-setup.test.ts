@@ -116,9 +116,24 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("has the agent connect what is missing, and asks the owner only to approve", () => {
+  it("has the agent connect what is missing itself", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- Use the access you already have.\n- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.\n- Ask the owner only for what only they can do, such as approving a request or signing in in their browser. Ask for all of it in one message, tell them exactly what to do, wait for them, then go on.\n- Never ask for a password, a key or a token in the chat, and never create one.",
+      "- Use the access you already have.\n- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.",
+    );
+  });
+
+  it("asks the owner once, for what the agent cannot do without them, and goes on", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "- Ask the owner only for what you cannot do without them, such as approving a request, signing in in their browser or naming the repository. Go through this whole step first, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.",
+    );
+    expect(readStep(describeSetup(onlyResend), "1. Connect")).toContain(
+      "such as approving a request or signing in in their browser. Go through this whole step first",
+    );
+  });
+
+  it("gets the access through a sign-in, never through a secret in the chat or a new key", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "- Never ask for a password, a key or a token in the chat. Never create an API key or an access token yourself: a sign-in that the owner approves gives you the access.",
     );
   });
 
@@ -136,7 +151,7 @@ describe("describeAgentSetup", () => {
 
   it("finds the repository on github, and asks the owner when it cannot tell", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "Then find the repository:\n\n- If the owner named it, it is that one.\n- If you are in a checkout of the app, it is the repository of that checkout: its remotes name it.\n- Otherwise ask the owner which repository holds the app. List the ones that you can see on GitHub, and say which one you think it is. Do not choose for them, and do not go on before they answer.",
+      "Then find the repository:\n\n- If the owner named it, it is that one.\n- If you are in a checkout of what looks like the app, it is the repository of that checkout: its remotes name it.\n- Otherwise ask the owner which repository holds the app. List the ones that you can see on GitHub, and say which one you think it is. Do not choose for them, and do not go on before they answer.",
     );
   });
 
@@ -186,9 +201,18 @@ describe("describeAgentSetup", () => {
     );
   });
 
+  it("asks the owner for a key, outside the chat, where no mcp server can be added", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "If the place you run in cannot add an MCP server, ask the owner for an API key with full access instead: they put it in your environment or in the local env file of your checkout of the repository, never in the chat.",
+    );
+    expect(readStep(describeSetup(noValues), "1. Connect")).toContain(
+      "they put it in your environment or in the local env file of the project, never in the chat.",
+    );
+  });
+
   it("stops only when the access to resend cannot be had, even with the owner", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "If you cannot list the domains, the access is missing or is not enough: get it, as above. If you still cannot, even with the owner, stop. Tell them the exact failure, without the key. They can also put an API key with full access in your environment, or do the whole setup in the browser, without you: https://skills.test/",
+      "If you cannot list the domains, the access is missing or is not enough: get it, as above. If you still cannot, even with the owner, stop. Tell them the exact failure, without the key. They can also do the whole setup in the browser, without you: https://skills.test/",
     );
   });
 
