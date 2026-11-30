@@ -124,16 +124,16 @@ describe("describeAgentSetup", () => {
 
   it("asks the owner once, for what the agent cannot do without them, and goes on", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- Ask the owner only for what you cannot do without them, such as approving a request, signing in in their browser or naming the repository. Go through this whole step first, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.",
+      "- Ask the owner only for what you cannot do without them, such as approving a request, signing in in their browser or naming the repository. Go through this whole step first, as far as you can without them, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.",
     );
     expect(readStep(describeSetup(onlyResend), "1. Connect")).toContain(
       "such as approving a request or signing in in their browser. Go through this whole step first",
     );
   });
 
-  it("gets the access through a sign-in, never through a secret in the chat or a new key", () => {
+  it("takes no secret through the chat, and creates none", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- Never ask for a password, a key or a token in the chat. Never create an API key or an access token yourself: a sign-in that the owner approves gives you the access.",
+      "- Never ask for a password, a key or a token in the chat, and never create an API key or an access token yourself.",
     );
   });
 

@@ -255,8 +255,8 @@ const describeConnect = (plan: Plan): readonly string[] => {
     [
       "- Use the access you already have.",
       "- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.",
-      `- Ask the owner only for what you cannot do without them, such as ${join(["approving a request", "signing in in their browser", ...(usesGithub ? ["naming the repository"] : [])], "or")}. Go through this whole step first, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.`,
-      "- Never ask for a password, a key or a token in the chat. Never create an API key or an access token yourself: a sign-in that the owner approves gives you the access.",
+      `- Ask the owner only for what you cannot do without them, such as ${join(["approving a request", "signing in in their browser", ...(usesGithub ? ["naming the repository"] : [])], "or")}. Go through this whole step first, as far as you can without them, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.`,
+      "- Never ask for a password, a key or a token in the chat, and never create an API key or an access token yourself.",
     ].join("\n"),
     ...describeGithub(plan),
     ...describeAccess(plan),
