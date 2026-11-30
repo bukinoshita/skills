@@ -1,5 +1,17 @@
+.triggers {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 12px;
+}
+
 .trigger {
   position: relative;
+}
+
+.triggers > .trigger {
+  position: static;
 }
 
 .button {
@@ -26,6 +38,47 @@
 .button[aria-disabled="true"],
 .back[aria-disabled="true"] {
   opacity: 0.6;
+}
+
+.copy {
+  display: inline-grid;
+  height: 40px;
+  padding: 0 16px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  place-items: center;
+}
+
+.copy:hover {
+  border-color: var(--foreground);
+}
+
+.copy:focus-visible {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.copy > span {
+  grid-area: 1 / 1;
+}
+
+.copy > [aria-hidden="true"] {
+  visibility: hidden;
+}
+
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .failure {
@@ -133,7 +186,22 @@
   opacity: 1;
 }
 
-.field:focus-visible {
+.prompt {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+}
+
+.field:focus-visible,
+.prompt:focus-visible {
   border-color: var(--foreground);
   outline: 1px solid var(--foreground);
 }
