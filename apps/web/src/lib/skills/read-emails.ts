@@ -1,7 +1,7 @@
 import type { Setup } from "@skills/setup/parse-setup";
 import { readSkillFile } from "./read-skill-file";
 
-export type Emails = Readonly<Record<string, string>>;
+type Emails = Readonly<Record<string, string>>;
 
 export const listEmails = ({ resend }: Setup): readonly string[] => [
   ...new Set(

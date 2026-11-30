@@ -181,7 +181,7 @@ const describeAccess = (plan: Plan): readonly string[] => {
 const describeEmails = ({ emails }: Plan): readonly string[] =>
   emails.length > 0
     ? [
-        `**The ${pick(emails, "email", "emails")}.** Download ${pick(emails, "it", "each one")} with a plain HTTP request, such as curl. It is the source of the email, with the values still in braces. You need it byte for byte: a tool that turns a page into text will not do.`,
+        `**The ${pick(emails, "email", "emails")}.** Download ${pick(emails, "it", "each one")} with a plain HTTP request, such as curl. ${pick(emails, "It is the source of the email", "Each one is the source of an email")}, with the values still in braces. You need it byte for byte: a tool that turns a page into text will not do.`,
         emails
           .map(({ url, sha256 }) => `- ${url} has the SHA-256 \`${sha256}\`.`)
           .join("\n"),
