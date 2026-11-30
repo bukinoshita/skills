@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./fill-placeholders": "./src/fill-placeholders.ts",
     "./parse-setup": "./src/parse-setup.ts",
     "./validate-answer": "./src/validate-answer.ts"
   },

@@ -1,5 +1,9 @@
 import { z } from "zod";
-import { readSealedCookie, writeSealedCookie } from "@/lib/sealed-cookie";
+import {
+  deleteCookie,
+  readSealedCookie,
+  writeSealedCookie,
+} from "@/lib/sealed-cookie";
 
 const cookieName = "skills_resend";
 
@@ -19,3 +23,6 @@ export const readResendConnection = (): Promise<ResendConnection | undefined> =>
 export const saveResendConnection = (
   connection: ResendConnection,
 ): Promise<void> => writeSealedCookie(cookieName, connection, lifetime);
+
+export const forgetResendConnection = (): Promise<void> =>
+  deleteCookie(cookieName);

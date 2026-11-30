@@ -19,6 +19,13 @@ describe("resolveSkillFile", () => {
     });
   });
 
+  it("maps an html url to the same path in the directory", () => {
+    expect(resolve("/resend/welcome.html")).toEqual({
+      path: "/srv/skills/resend/welcome.html",
+      contentType: "text/html; charset=utf-8",
+    });
+  });
+
   it("maps a nested markdown url", () => {
     expect(resolve("/resend/references/sending.md")?.path).toBe(
       "/srv/skills/resend/references/sending.md",
@@ -46,7 +53,7 @@ describe("resolveSkillFile", () => {
   it.each([
     ["the root", "/"],
     ["a path without an extension", "/resend"],
-    ["a file that is not markdown or yaml", "/resend/notes.txt"],
+    ["a file that is not markdown, yaml or html", "/resend/notes.txt"],
     ["a trailing slash", "/resend/SKILL.md/"],
     ["an empty segment", "/resend//SKILL.md"],
     ["a hidden directory", "/.drafts/SKILL.md"],

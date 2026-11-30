@@ -1,5 +1,6 @@
 import { parse } from "yaml";
 import { z } from "zod";
+import { findPlaceholders } from "./fill-placeholders";
 
 const kinds = ["template", "automation"] as const;
 
@@ -13,14 +14,28 @@ const questionSchema = z.strictObject({
 
 const templateSchema = z.strictObject({
   kind: z.literal("template"),
-  template: z.string().min(1),
+  template: z.string().min(1).max(50),
+  subject: z.string().min(1),
+  html: z
+    .string()
+    .regex(
+      /^[a-z0-9]+(?:-[a-z0-9]+)*\.html$/,
+      "expected the name of an html file next to setup.yaml",
+    ),
 });
+
+const invalidDelay = 'expected a duration such as "1 minute" or "3 days"';
 
 const automationSchema = z.strictObject({
   kind: z.literal("automation"),
   automation: z.string().min(1),
   trigger: z.string().min(1),
+  delay: z
+    .string({ error: invalidDelay })
+    .regex(/^[1-9]\d* (second|minute|hour|day|week)s?$/, invalidDelay)
+    .optional(),
   send: z.string().min(1),
+  from: z.string().min(1),
 });
 
 const withKind = (entity: unknown): unknown => {
@@ -70,6 +85,21 @@ const setupSchema = z
           path: ["resend", index, "send"],
         });
       }
+
+      const [field, text] =
+        entity.kind === "template"
+          ? (["subject", entity.subject] as const)
+          : (["from", entity.from] as const);
+
+      findPlaceholders(text)
+        .filter((id) => !ids.includes(id))
+        .forEach((id) => {
+          context.addIssue({
+            code: "custom",
+            message: `no question has the id "${id}"`,
+            path: ["resend", index, field],
+          });
+        });
     });
 
     if (resend.length === 0 && !pr) {
