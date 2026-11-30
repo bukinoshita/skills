@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { fixtureAgents } from "@/wizard/fixtures";
-import { FixtureWizard } from "../fixture-wizard";
+import { SkillWizard } from "../skill-wizard";
 
 type PageProps = {
   readonly params: Promise<{ skill: string }>;
@@ -23,7 +23,7 @@ const Page = async ({ params, searchParams }: PageProps) => {
   }
 
   return (
-    <FixtureWizard
+    <SkillWizard
       skill={skill}
       repository={
         typeof repository === "string" && repositoryName.test(repository)

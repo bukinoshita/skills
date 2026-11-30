@@ -115,7 +115,7 @@ export const createDemoAgent = (): Agent => {
         return;
       }
 
-      // nothing in this skill refines, tunes, or runs.
+      // nothing in this skill tunes or runs.
       default:
         return;
     }

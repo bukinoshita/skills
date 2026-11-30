@@ -79,7 +79,7 @@ describe("reduce", () => {
     expect(state.current).toBe("compose");
   });
 
-  it("replaces work in progress when a revised step arrives", () => {
+  it("replaces work in progress when a step it was waiting on arrives", () => {
     const working = reduce(completeEveryStep(), {
       type: "respond",
       stepId: "visual",
@@ -88,7 +88,7 @@ describe("reduce", () => {
     const waiting = reduce(working, {
       type: "wait",
       stepId: "visual",
-      reason: "revise",
+      reason: "run",
     });
     const revised = receive(waiting, { type: "step", step: choice("visual") });
 
@@ -200,7 +200,7 @@ describe("restore", () => {
       type: "restore",
       state: {
         ...emptyState,
-        waiting: { deploy: "revise" },
+        waiting: { deploy: "run" },
         steps: {
           deploy: {
             id: "deploy",

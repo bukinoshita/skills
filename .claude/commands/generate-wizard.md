@@ -19,20 +19,37 @@ generated again.
 
 ## Write
 
-`apps/web/src/wizard/fixtures/$ARGUMENTS.ts`, exporting:
+Three files in `apps/web/src/wizard/fixtures/`, each with one job:
 
-- `generatedFrom`: the sha256 of the SKILL.md you read
-  (`shasum -a 256 apps/server/skills/$ARGUMENTS/SKILL.md`).
-- a `create…Agent(context)` function that returns an `Agent`.
+- `$ARGUMENTS.ts`, the **flow**: the steps, the component each uses, and the
+  dials each carries. It holds no copy. It exports `generatedFrom`, the sha256
+  of the SKILL.md you read
+  (`shasum -a 256 apps/server/skills/$ARGUMENTS/SKILL.md`), and a
+  `create…Agent(context)` function that returns an `Agent`.
+- `$ARGUMENTS.content.ts`, the **content slots**: for each thing only a model
+  can write, the input it needs, the shape that must come back (Zod), and the
+  instruction that asks for it. The flow calls `context.generate(slot, input)`.
+- `$ARGUMENTS.sample.ts`, the **sample content**: what the flow shows when no
+  model is configured. Clearly fictional, and never imported by anything but
+  the flow.
 
-Then register it in `apps/web/src/wizard/fixtures/index.ts` under the skill's
-name, and add it to the list in `generated.test.ts`.
+Then register the agent and its slots in `fixtures/index.ts` under the
+skill's name, and add the skill to the list in `generated.test.ts`.
+
+**Bake the shape, never the substance.** If a sentence would differ for
+another product, it does not belong in the flow: it is a slot.
 
 ## How to turn the skill into steps
 
 - **One outline entry per numbered section** of the skill, in order, with the
   section's name as its label. Set `dependsOn` to the earlier steps whose
   decisions the step is built from.
+- **A section that decides and then acts is two entries.** A step is one
+  component, so "choose where it lives, then create it" is a `choice` followed
+  by a `checklist`, and "test it, then get approval" is a `checklist` followed
+  by an `approval`.
+- **Name the session after its steps** (as `welcome-email.ts` does), so a
+  session saved under an older outline is not resumed into a new one.
 - **Pick each step's component from what the section asks of the user:**
   - what the agent learned, to confirm or correct: `review`
   - one artifact to shape by feel: `preview`, with dials
@@ -54,11 +71,14 @@ name, and add it to the list in `generated.test.ts`.
 
 ## Sample content
 
-Until a live agent supplies real content, the file carries sample content for
-a made-up product. Keep it plausible and clearly fictional (use `.example`
-domains). Do not copy facts about a real company.
+Keep it plausible and clearly fictional (use `.example` domains). Do not copy
+facts about a real company. It must satisfy the same schema a model's answer
+has to: add a test that proves it.
 
 ## Finish
 
 Run `bun run typecheck` and `bun test` in `apps/web`. Both must pass. Then
 list anything in the SKILL.md that the wizard does not cover yet.
+
+This is a Claude Code command: type `/generate-wizard <skill-name>` in the
+chat, not in a terminal.

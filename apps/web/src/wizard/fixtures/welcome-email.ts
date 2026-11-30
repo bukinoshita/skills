@@ -1,3 +1,4 @@
+import { z } from "zod";
 import type {
   AgentMessage,
   Dial,
@@ -9,162 +10,136 @@ import type {
   Step,
 } from "../schema";
 import type { Agent } from "../transport";
-import type { AgentContext } from ".";
+import type { AgentContext, Generated } from ".";
+import {
+  type Direction,
+  type Facts,
+  readDirections,
+  readFacts,
+  type Voice,
+} from "./welcome-email.content";
+import { sampleDirections, sampleFacts } from "./welcome-email.sample";
 
 // GENERATED from apps/server/skills/welcome-emails/SKILL.md. The skill is the
 // source of truth: when it changes, regenerate this file with
 // /generate-wizard welcome-emails instead of editing it by hand.
 //
-// It is the skill's wizard as a script: the steps the skill describes, each
-// as one of the wizard's components, filled with sample content for a
-// made-up product. It answers the same events a live agent would, so the
-// wizard cannot tell the difference.
+// This is the skill's FLOW: its steps, the component each one uses, and the
+// dials each one carries. It holds no copy. The words come from a model,
+// through the slots in welcome-email.content.ts, and from the sample content
+// in welcome-email.sample.ts when no model is configured.
 
 // The sha256 of the SKILL.md this file was generated from. A test compares
 // it with the file on disk and fails when the skill has moved on.
 export const generatedFrom =
   "dbd10447fcc3dd23fb400586f3359e0778352a255fa2786237bed463ea3b01db";
 
+// The skill's six sections, in order. Deploy and verify each ask for a
+// decision and then act on it, so each is two steps: where and deploy, test
+// and enable.
+const outline: Session["outline"] = [
+  { id: "understand", label: "understand" },
+  { id: "content", label: "content", dependsOn: ["understand"] },
+  { id: "visual", label: "visual", dependsOn: ["understand", "content"] },
+  { id: "compose", label: "compose", dependsOn: ["content", "visual"] },
+  { id: "where", label: "where", dependsOn: ["understand"] },
+  { id: "deploy", label: "deploy", dependsOn: ["compose", "where"] },
+  { id: "test", label: "test", dependsOn: ["deploy"] },
+  { id: "enable", label: "enable", dependsOn: ["test"] },
+];
+
 const session: Session = {
-  id: "fixture-welcome-email",
-  skill: { name: "welcome-emails", title: "welcome email · demo" },
-  outline: [
-    { id: "understand", label: "understand" },
-    { id: "content", label: "content", dependsOn: ["understand"] },
-    { id: "visual", label: "visual", dependsOn: ["understand", "content"] },
-    { id: "compose", label: "compose", dependsOn: ["content", "visual"] },
-    { id: "deploy", label: "deploy", dependsOn: ["compose"] },
-    { id: "verify", label: "verify", dependsOn: ["deploy"] },
-  ],
+  // named after its steps, so a session saved under an older outline is not
+  // resumed into this one.
+  id: `welcome-emails/${outline.map(({ id }) => id).join(".")}`,
+  skill: { name: "welcome-emails", title: "welcome email" },
+  outline,
 };
 
-const importUrl = "https://app.fieldnote.example/import";
-const footer =
-  "Fieldnote, Inc.\nYou're receiving this because you created a Fieldnote account.";
-const ana = { name: "Ana Ribeiro", email: "ana@fieldnote.example" };
+type Decisions = Readonly<Record<string, Response>>;
 
-const understand: Step = {
-  id: "understand",
-  type: "review",
-  title: "Here's what I learned about Fieldnote",
-  actions: { submit: "looks right", refine: true },
-  groups: [
-    {
-      title: "Product",
-      fields: [
-        { id: "name", label: "Name", value: "Fieldnote" },
-        {
-          id: "what",
-          label: "What it does",
-          value:
-            "A research repository that turns customer interview recordings into highlights a team can share.",
-        },
-        {
-          id: "audience",
-          label: "Who it's for",
-          value: "Product managers and designers at small product teams",
-        },
-        {
-          id: "why",
-          label: "Why they sign up",
-          value:
-            "They have hours of recordings and no time to rewatch them, so insights get lost.",
-        },
-      ],
-    },
-    {
-      title: "Journey",
-      fields: [
-        {
-          id: "value",
-          label: "First win",
-          value: "Seeing highlights from their first imported interview",
-        },
-        { id: "action", label: "First action", value: importUrl },
-        {
-          id: "setup",
-          label: "Not the win",
-          value: "Inviting teammates and connecting a calendar are setup",
-        },
-      ],
-    },
-    {
-      title: "Tone",
-      fields: [
-        {
-          id: "voice",
-          label: "Voice",
-          value: "Plain, warm, first person. Short sentences.",
-        },
-        {
-          id: "example",
-          label: "From the site",
-          value: "“Stop losing what your customers told you.”",
-        },
-      ],
-    },
-    {
-      title: "Brand",
-      fields: [
-        { id: "ink", label: "Ink", kind: "color", value: "#1b1b18" },
-        { id: "paper", label: "Paper", kind: "color", value: "#f6f3ec" },
-        { id: "accent", label: "Accent", kind: "color", value: "#c8451f" },
-        {
-          id: "type",
-          label: "Typography",
-          value: "Serif headings, system sans for body",
-        },
-        { id: "logo", label: "Logo", value: "Wordmark only, no symbol" },
-      ],
-    },
-    {
-      title: "Infrastructure",
-      fields: [
-        {
-          id: "domain",
-          label: "Sending domain",
-          value: "fieldnote.example, verified in Resend",
-        },
-        {
-          id: "existing",
-          label: "Already there",
-          value: "An “onboarding” topic. No welcome email yet.",
-        },
-        {
-          id: "signup",
-          label: "Signup code",
-          value: "createUser() in src/server/users.ts",
-        },
-        { id: "founder", label: "Founder", value: "Ana Ribeiro, co-founder" },
-      ],
-    },
-  ],
+const dialsOf = (response: Response | undefined): DialValues =>
+  response?.type === "artifact" ? (response.dials ?? {}) : {};
+
+const pick = (dial: Dial, dials: DialValues) => {
+  const value = dials[dial.id] ?? dial.value;
+
+  return typeof value === "string" ? value : "";
 };
 
-// Three ways to welcome someone, as positions on a knob. It starts on the
-// one the agent recommends.
-const directions = [
+// How the understand step lays out what was learned: the skill's five
+// subjects, and the facts under each. The values are never written here.
+const layout: ReadonlyArray<{
+  readonly title: string;
+  readonly fields: ReadonlyArray<{
+    readonly id: keyof Facts;
+    readonly label: string;
+    readonly kind?: "color";
+  }>;
+}> = [
   {
-    id: "founder-note",
-    label: "Founder's note",
+    title: "Product",
+    fields: [
+      { id: "name", label: "Name" },
+      { id: "what", label: "What it does" },
+      { id: "audience", label: "Who it's for" },
+      { id: "why", label: "Why they sign up" },
+    ],
   },
   {
-    id: "five-minutes",
-    label: "Quick start",
+    title: "Journey",
+    fields: [
+      { id: "value", label: "First win" },
+      { id: "action", label: "First action" },
+      { id: "setup", label: "Not the win" },
+    ],
   },
   {
-    id: "one-question",
-    label: "One question",
+    title: "Tone",
+    fields: [
+      { id: "voice", label: "Voice" },
+      { id: "example", label: "From the site" },
+    ],
+  },
+  {
+    title: "Brand",
+    fields: [
+      { id: "ink", label: "Ink", kind: "color" },
+      { id: "paper", label: "Paper", kind: "color" },
+      { id: "accent", label: "Accent", kind: "color" },
+      { id: "type", label: "Typography" },
+      { id: "logo", label: "Logo" },
+    ],
+  },
+  {
+    title: "Infrastructure",
+    fields: [
+      { id: "domain", label: "Sending domain" },
+      { id: "existing", label: "Already there" },
+      { id: "signup", label: "Signup code" },
+      { id: "founder", label: "Sender" },
+    ],
   },
 ];
 
-const directionDial: Dial = {
-  id: "direction",
-  label: "Direction",
-  type: "radial",
-  value: "founder-note",
-  options: directions,
+// What is known about the product: what was reported, with the user's
+// corrections on top. By field id.
+const factsIn = (decisions: Decisions, report: Facts): Record<string, string> => {
+  const decision = decisions.understand;
+
+  return {
+    ...report,
+    ...(decision?.type === "values" ? decision.values : {}),
+  };
 };
+
+// The same facts as a model should read them: "Product, Name" -> its value.
+const briefOf = (facts: Record<string, string>): Record<string, string> =>
+  Object.fromEntries(
+    layout.flatMap(({ title, fields }) =>
+      fields.map(({ id, label }) => [`${title}, ${label}`, facts[id] ?? ""]),
+    ),
+  );
 
 const voiceDial: Dial = {
   id: "voice",
@@ -175,161 +150,92 @@ const voiceDial: Dial = {
   value: { x: 0.75, y: 0.5 },
 };
 
-// Where the voice pad sits decides the greeting, the sign-off, and how much
-// the email says. A real agent would rewrite the copy; the demo assembles it.
-type Voice = { readonly casual: boolean; readonly length: -1 | 0 | 1 };
-
+// The pad in thirds: a model is asked for one of nine voices, not for a
+// point, so nearby positions share a draft.
 const voiceOf = (dials: DialValues): Voice => {
   const { x, y } =
     typeof dials.voice === "object" ? dials.voice : { x: 0.75, y: 0.5 };
 
-  return { casual: x >= 0.4, length: y < 0.34 ? -1 : y > 0.66 ? 1 : 0 };
+  return {
+    formality: x < 0.34 ? "formal" : x > 0.66 ? "casual" : "neutral",
+    length: y < 0.34 ? "brief" : y > 0.66 ? "detailed" : "regular",
+  };
 };
 
-const text = (...paragraphs: string[]): Email["blocks"] =>
-  paragraphs.map((paragraph) => ({ type: "text", text: paragraph }));
+// The directions a model wrote, as positions on a knob. The first is the one
+// it recommends, so it is where the knob starts.
+const directionDial = (directions: readonly Direction[]): Dial => ({
+  id: "direction",
+  label: "Direction",
+  type: "radial",
+  value: "1",
+  options: directions.map(({ label }, index) => ({
+    id: String(index + 1),
+    label,
+  })),
+});
 
-const emails: Record<string, (voice: Voice) => Email> = {
-  "founder-note": ({ casual, length }) => ({
-    from: ana,
-    replyTo: ana.email,
-    subject: "Why we built Fieldnote",
-    previewText: "And the one thing worth doing in your first five minutes.",
-    blocks: [
-      ...text(
-        casual ? "Hey," : "Hello,",
-        "I'm Ana, one of the founders of Fieldnote.",
-      ),
-      ...(length < 0
-        ? []
-        : text(
-            "We built it after losing the same customer insight three times. It was sitting in a recording nobody had time to rewatch.",
-          )),
-      ...(length > 0
-        ? text(
-            "So Fieldnote listens for you. It finds the moments that matter in a recording and turns each one into a highlight with a link.",
-          )
-        : []),
-      ...text(
-        "The fastest way to see what Fieldnote does is to give it one interview. Upload a recording and you'll have highlights you can share in about five minutes.",
-      ),
-      { type: "button", label: "Import your first interview", url: importUrl },
-      ...text(
-        "**P.S. What are you trying to learn from your customers right now?** Hit reply and tell me. I read every answer.",
-        casual ? "Ana" : "Ana Ribeiro\nCo-founder, Fieldnote",
-      ),
-    ],
-    footer,
-  }),
-  "five-minutes": ({ casual, length }) => ({
-    from: { name: "Fieldnote", email: "hello@fieldnote.example" },
-    replyTo: "hello@fieldnote.example",
-    subject: "Your first highlight in five minutes",
-    previewText: "Three steps from a raw recording to something you can share.",
-    blocks: [
-      { type: "heading", text: "Welcome to Fieldnote" },
-      ...text(
-        casual
-          ? "You're three steps away from your first shareable insight."
-          : "Your first shareable insight is three steps away.",
-      ),
-      {
-        type: "list",
-        items: [
-          { text: "Import an interview recording", url: importUrl },
-          { text: "Review the highlights Fieldnote suggests" },
-          { text: "Share one with your team" },
-        ],
-      },
-      ...(length > 0
-        ? text(
-            "Most teams start with a recording they already have. A thirty-minute interview is plenty.",
-          )
-        : []),
-      { type: "button", label: "Import an interview", url: importUrl },
-      ...(length < 0
-        ? []
-        : text("Stuck? Reply to this email and a person on our team will help.")),
-    ],
-    footer,
-  }),
-  "one-question": ({ casual, length }) => ({
-    from: ana,
-    replyTo: ana.email,
-    subject: "What are you trying to learn?",
-    previewText: "One question, and I read every reply.",
-    blocks: [
-      ...text(
-        casual ? "Hey," : "Hello,",
-        "I'm Ana, one of the founders of Fieldnote. Thanks for signing up.",
-        "**One question: what are you trying to learn from your customers right now?**",
-      ),
-      ...(length < 0
-        ? []
-        : text(
-            "Reply with a sentence or two. I'll point you to the fastest way to get there in Fieldnote.",
-          )),
-      ...(length > 0
-        ? text(
-            "It can be as rough as “why do people stop using us after a week”. Rough questions are the useful ones.",
-          )
-        : []),
-      ...text("If you'd rather dive in, start by importing one interview."),
-      { type: "button", label: "Import an interview", url: importUrl },
-      ...text(casual ? "Ana" : "Ana Ribeiro\nCo-founder, Fieldnote"),
-    ],
-    footer,
-  }),
-};
+const hex = z.string().regex(/^#[0-9a-f]{6}$/i);
 
-const brand = {
-  brand: "Fieldnote",
-  text: "#1b1b18",
-  accent: "#c8451f",
-  onAccent: "#ffffff",
-  align: "left",
-} as const;
+const colorIn = (facts: Record<string, string>, id: string, fallback: string) =>
+  hex.safeParse(facts[id]).data ?? fallback;
 
-const themes: Record<string, EmailTheme> = {
-  letter: {
-    ...brand,
-    font: "sans",
-    headingFont: "sans",
-    background: "#ffffff",
-    surface: "#ffffff",
-    muted: "#77756e",
-    header: "none",
-    button: "link",
-    radius: 0,
-    spacing: 24,
-    fontSize: 15,
-  },
-  editorial: {
-    ...brand,
-    font: "serif",
-    headingFont: "serif",
-    background: "#f6f3ec",
-    surface: "#fffdf8",
-    muted: "#77756e",
-    header: "wordmark",
-    button: "solid",
-    radius: 6,
-    spacing: 36,
-    fontSize: 16,
-  },
-  branded: {
-    ...brand,
-    font: "sans",
-    headingFont: "serif",
-    background: "#1b1b18",
-    surface: "#fffdf8",
-    muted: "#a3a096",
-    header: "band",
-    button: "solid",
-    radius: 14,
-    spacing: 48,
-    fontSize: 16,
-  },
+// Three treatments of the brand the agent found, from a plain letter to the
+// full brand. Their colors and name are the product's, not the flow's.
+// ponytail: text on the accent is always white. Pick it by contrast when a
+// brand with a light accent shows up.
+const themesFor = (facts: Record<string, string>): Record<string, EmailTheme> => {
+  const ink = colorIn(facts, "ink", "#161616");
+  const paper = colorIn(facts, "paper", "#f4f4f3");
+  const brand = {
+    brand: facts.name ?? "",
+    text: ink,
+    accent: colorIn(facts, "accent", ink),
+    onAccent: "#ffffff",
+    align: "left",
+  } as const;
+
+  return {
+    letter: {
+      ...brand,
+      font: "sans",
+      headingFont: "sans",
+      background: "#ffffff",
+      surface: "#ffffff",
+      muted: "#77756e",
+      header: "none",
+      button: "link",
+      radius: 0,
+      spacing: 24,
+      fontSize: 15,
+    },
+    editorial: {
+      ...brand,
+      font: "serif",
+      headingFont: "serif",
+      background: paper,
+      surface: "#ffffff",
+      muted: "#77756e",
+      header: "wordmark",
+      button: "solid",
+      radius: 6,
+      spacing: 36,
+      fontSize: 16,
+    },
+    branded: {
+      ...brand,
+      font: "sans",
+      headingFont: "serif",
+      background: ink,
+      surface: "#ffffff",
+      muted: "#a3a096",
+      header: "band",
+      button: "solid",
+      radius: 14,
+      spacing: 48,
+      fontSize: 16,
+    },
+  };
 };
 
 // The parts of the look worth tuning by hand, each bound to the theme
@@ -426,37 +332,22 @@ const sendDial: Dial = {
   options: delays,
 };
 
-type Decisions = Readonly<Record<string, Response>>;
-
-const dialsOf = (response: Response | undefined): DialValues =>
-  response?.type === "artifact" ? (response.dials ?? {}) : {};
-
-const pick = (dial: Dial, dials: DialValues) => {
-  const value = dials[dial.id] ?? dial.value;
-
-  return typeof value === "string" ? value : "";
-};
-
-// The copy for a position of the direction knob and the voice pad.
-const write = (dials: DialValues) =>
-  (emails[pick(directionDial, dials)] ?? emails["founder-note"])?.(
-    voiceOf(dials),
-  ) as Email;
-
 // What the user approved on the content step, edits included.
 const emailIn = (decisions: Decisions) => {
   const decision = decisions.content;
 
-  return decision?.type === "artifact" ? decision.email : write({});
+  return decision?.type === "artifact"
+    ? decision.email
+    : (sampleDirections(voiceOf({}))[0]?.email as Email);
 };
 
 // The look the user settled on in the visual step, fine tuning included.
-const themeIn = (decisions: Decisions) => {
+const themeIn = (decisions: Decisions, facts: Record<string, string>) => {
   const decision = decisions.visual;
 
   return decision?.type === "artifact"
     ? decision.theme
-    : (themes.editorial as EmailTheme);
+    : (themesFor(facts).editorial as EmailTheme);
 };
 
 const composed = (decisions: Decisions) => {
@@ -469,219 +360,632 @@ const composed = (decisions: Decisions) => {
   };
 };
 
-const waitFor = (delay: string) => {
-  if (delay === "Right away") {
-    return "no wait";
-  }
-
-  return delay === "Next morning"
-    ? "wait until the next morning"
-    : `wait ${delay}`;
-};
-
 const sender = ({ from }: Email) => `${from.name} <${from.email}>`;
 
-const deployItems = [
+// The skill offers two homes for the email and recommends one.
+const homes = [
   {
-    id: "template",
-    title: "Template",
-    detail: "Create and publish “welcome”.",
-    done: "Published as “welcome”.",
+    id: "resend",
+    title: "In Resend",
+    description: "A published template, sent by an automation.",
+    metadata: { Edit: "In the dashboard", Trigger: "A user.created event" },
   },
   {
-    id: "topic",
-    title: "Topic",
-    detail: "Reuse “onboarding”.",
-    done: "Using “onboarding”.",
-  },
-  {
-    id: "event",
-    title: "Event",
-    detail: "Create user.created.",
-    done: "Created user.created.",
-  },
-  {
-    id: "automation",
-    title: "Automation",
-    detail: "user.created, wait 1 minute, send “welcome”.",
-    done: "Created, disabled.",
-  },
-  {
-    id: "pr",
-    title: "Pull request",
-    detail: "Fire user.created in createUser().",
-    done: "Opened, waiting for your review.",
-  },
-  {
-    id: "inbox",
-    title: "Reply inbox",
-    done: "Replies go to this inbox.",
-    input: { label: "Where should replies go?", placeholder: ana.email },
+    id: "code",
+    title: "In the codebase",
+    description: "An email file, sent by your app when it creates the account.",
+    metadata: { Edit: "In a pull request", Trigger: "A call in createUser()" },
   },
 ];
 
-// `draft` is the step as the user has it right now, when a dial asked for it
-// to be made again. Without one, the step starts from the agent's defaults.
-const buildStep = (
+const livesIn = (decisions: Decisions): "resend" | "code" => {
+  const decision = decisions.where;
+
+  return decision?.type === "selection" && decision.selected[0] === "code"
+    ? "code"
+    : "resend";
+};
+
+const valueIn = (decisions: Decisions, stepId: string, itemId: string) => {
+  const decision = decisions[stepId];
+
+  return decision?.type === "values" ? decision.values[itemId] : undefined;
+};
+
+const inboxIn = (decisions: Decisions) => {
+  const { email } = composed(decisions);
+
+  return (
+    valueIn(decisions, "deploy", "inbox") ?? email.replyTo ?? email.from.email
+  );
+};
+
+type Item = {
+  readonly id: string;
+  readonly title: string;
+  readonly detail?: string;
+  // what the item says once the script has "run" it.
+  readonly done: string;
+  readonly input?: { readonly label: string; readonly placeholder?: string };
+};
+
+type Checklist = {
+  readonly title: string;
+  readonly description?: string;
+  readonly submit: string;
+  readonly items: readonly Item[];
+};
+
+const inbox: Item = {
+  id: "inbox",
+  title: "Reply inbox",
+  done: "Replies go to this inbox.",
+  input: { label: "Where should replies go?" },
+};
+
+// What each checklist does, for the home the user chose.
+const checklistFor = (
   stepId: string,
   decisions: Decisions,
-  { repository }: AgentContext,
+  { repository }: Pick<AgentContext, "repository">,
+): Checklist | undefined => {
+  const home = livesIn(decisions);
+  const { email, delay } = composed(decisions);
+  const repo = repository ?? "your repository";
+
+  if (stepId === "deploy" && home === "resend") {
+    const wait =
+      delay === "Right away"
+        ? "no wait"
+        : delay === "Next morning"
+          ? "wait until the next morning"
+          : `wait ${delay}`;
+
+    return {
+      title: "Set it up in Resend",
+      description: "Created disabled. Nothing reaches a customer yet.",
+      submit: "create in resend",
+      items: [
+        {
+          id: "template",
+          title: "Template",
+          detail: "Create and publish “welcome”.",
+          done: "Published as “welcome”.",
+        },
+        {
+          id: "topic",
+          title: "Topic",
+          detail: "Reuse “onboarding”.",
+          done: "Using “onboarding”.",
+        },
+        {
+          id: "event",
+          title: "Event",
+          detail: "Create user.created.",
+          done: "Created user.created.",
+        },
+        {
+          id: "automation",
+          title: "Automation",
+          detail: `user.created, ${wait}, send “welcome”.`,
+          done: "Created, disabled.",
+        },
+        {
+          id: "pr",
+          title: "Pull request",
+          detail: `In ${repo}: fire user.created in createUser().`,
+          done: "Opened, waiting for your review.",
+        },
+        inbox,
+      ],
+    };
+  }
+
+  if (stepId === "deploy") {
+    const timing =
+      delay === "Right away"
+        ? "sent right away"
+        : delay === "Next morning"
+          ? "scheduled for the next morning"
+          : `scheduled ${delay} later`;
+
+    return {
+      title: "Set it up in the codebase",
+      description: "Nothing ships until the pull request is merged.",
+      submit: "open pull request",
+      items: [
+        {
+          id: "email",
+          title: "Email",
+          detail: "Write emails/welcome.tsx with React Email.",
+          done: "Written.",
+        },
+        {
+          id: "send",
+          title: "Send",
+          detail: `Call Resend in createUser(), ${timing}, once per user.`,
+          done: "Added, with an idempotency key per user.",
+        },
+        {
+          id: "topic",
+          title: "Topic",
+          detail: "Pass “onboarding” on the send.",
+          done: "Using “onboarding”.",
+        },
+        {
+          id: "pr",
+          title: "Pull request",
+          detail: `Open it in ${repo}.`,
+          done: "Opened, not merged.",
+        },
+        inbox,
+      ],
+    };
+  }
+
+  if (stepId === "test") {
+    return {
+      title: "Check it before it goes live",
+      submit: "run checks and send test",
+      items: [
+        {
+          id: "domain",
+          title: "Sending domain and sender",
+          detail: email.from.email,
+          done: "Verified.",
+        },
+        {
+          id: "links",
+          title: "Links and fallbacks",
+          done: "Links resolve. Every variable has a fallback.",
+        },
+        { id: "rendering", title: "Rendering", done: "Checked." },
+        {
+          id: "preferences",
+          title: "Unsubscribe and topic",
+          done: "Unsubscribe link present. Topic set.",
+        },
+        {
+          id: "replies",
+          title: "Reply-to",
+          detail: inboxIn(decisions),
+          done: "Receives mail.",
+        },
+        ...(home === "code"
+          ? [
+              {
+                id: "duplicates",
+                title: "Duplicates",
+                detail: "Run signup twice for the test address.",
+                done: "One email sent.",
+              },
+            ]
+          : []),
+        {
+          id: "sample",
+          title: "Test email",
+          done: "Sent.",
+          input: {
+            label: "Send a test to",
+            placeholder: "you@example.com",
+          },
+        },
+      ],
+    };
+  }
+};
+
+// The copy for one voice: what a model wrote, or the sample when there is no
+// model. `note` goes under the step's title; `problem` is shown as an error.
+type Written = {
+  readonly directions: readonly Direction[];
+  readonly note?: string;
+  readonly problem?: string;
+};
+
+// Whether the repository was read. `note` goes under the step's title when
+// it was not; `problem` is shown as an error.
+type Learned = { readonly note?: string; readonly problem?: string };
+
+type Built = { readonly step?: Step; readonly problem?: string };
+
+// Where a step's content comes from. The flow asks; it never contains it.
+type Sources = {
+  readonly repository: string | undefined;
+  // reads the repository, once.
+  readonly learn: () => Promise<Learned>;
+  // what was learned, or the sample until something is.
+  readonly report: () => Facts;
+  readonly write: (voice: Voice) => Promise<Written>;
+};
+
+// `draft` is the step as the user has it right now, when a dial asked for it
+// to be made again. Without one, the step starts from the agent's defaults.
+const buildStep = async (
+  stepId: string,
+  decisions: Decisions,
+  { repository, learn, report, write }: Sources,
   draft?: Response,
-): Step | undefined => {
+): Promise<Built> => {
   const dials = dialsOf(draft);
 
+  if (stepId === "understand") {
+    const { note, problem } = await learn();
+    const found = report();
+
+    return {
+      problem,
+      step: {
+        id: "understand",
+        type: "review",
+        title: `Here's what I learned about ${found.name || "your product"}`,
+        description: note,
+        actions: { submit: "looks right" },
+        groups: layout.map(({ title, fields }) => ({
+          title,
+          fields: [
+            ...(repository && title === "Infrastructure"
+              ? [{ id: "repository", label: "Repository", value: repository }]
+              : []),
+            ...fields.map(({ id, label, kind }) => ({
+              id,
+              label,
+              value: found[id],
+              kind,
+            })),
+          ],
+        })),
+      },
+    };
+  }
+
+  const facts = factsIn(decisions, report());
+
   switch (stepId) {
-    case "understand":
-      return repository && understand.type === "review"
-        ? {
-            ...understand,
-            groups: understand.groups.map((group) =>
-              group.title === "Infrastructure"
-                ? {
-                    ...group,
-                    fields: [
-                      { id: "repository", label: "Repository", value: repository },
-                      ...group.fields,
-                    ],
-                  }
-                : group,
-            ),
-          }
-        : understand;
 
-    case "content":
-      return {
-        id: "content",
-        type: "preview",
-        title: "What should the email say?",
-        actions: { submit: "use this copy", refine: true },
-        dials: [directionDial, voiceDial],
-        email: write(dials),
-        // the words are the subject here, so the look stays out of the way.
-        theme: themes.letter as EmailTheme,
-      };
+    case "content": {
+      const { directions, note, problem } = await write(voiceOf(dials));
+      const chosen = Number(pick(directionDial(directions), dials)) - 1;
 
-    case "visual":
       return {
-        id: "visual",
-        type: "preview",
-        title: "How should it look?",
-        actions: { submit: "use this look", refine: true },
-        dials: [treatmentDial, ...lookDials],
-        email: emailIn(decisions),
-        theme: (themes[pick(treatmentDial, dials)] ??
-          themes.editorial) as EmailTheme,
+        problem,
+        step: {
+          id: "content",
+          type: "preview",
+          title: "What should the email say?",
+          description: note,
+          actions: { submit: "use this copy" },
+          dials: [directionDial(directions), voiceDial],
+          email: (directions[chosen] ?? directions[0])?.email as Email,
+          // the words are the subject here, so the look stays out of the way.
+          theme: themesFor(facts).letter as EmailTheme,
+        },
       };
+    }
+
+    case "visual": {
+      const themes = themesFor(facts);
+
+      return {
+        step: {
+          id: "visual",
+          type: "preview",
+          title: "How should it look?",
+          actions: { submit: "use this look" },
+          dials: [treatmentDial, ...lookDials],
+          email: emailIn(decisions),
+          theme: (themes[pick(treatmentDial, dials)] ??
+            themes.editorial) as EmailTheme,
+        },
+      };
+    }
 
     case "compose":
       return {
-        id: "compose",
-        type: "editor",
-        title: "Your welcome email",
-        actions: { submit: "approve email", refine: true },
-        dials: [sendDial],
-        email: emailIn(decisions),
-        theme: themeIn(decisions),
+        step: {
+          id: "compose",
+          type: "editor",
+          title: "Your welcome email",
+          actions: { submit: "approve email" },
+          dials: [sendDial],
+          email: emailIn(decisions),
+          theme: themeIn(decisions, facts),
+        },
+      };
+
+    case "where":
+      return {
+        step: {
+          id: "where",
+          type: "choice",
+          title: "Where should the email live?",
+          recommended: "resend",
+          options: homes,
+        },
       };
 
     case "deploy":
+    case "test": {
+      const checklist = checklistFor(stepId, decisions, { repository });
+
       return {
-        id: "deploy",
-        type: "checklist",
-        title: "Set it up in Resend",
-        description: "Created disabled. Nothing reaches a customer yet.",
-        actions: { submit: "create in resend" },
-        items: deployItems.map(({ id, title, detail, input }) => ({
-          id,
-          title,
-          detail:
-            id === "automation"
-              ? `user.created, ${waitFor(composed(decisions).delay)}, send “welcome”.`
-              : id === "pr" && repository
-                ? `In ${repository}: fire user.created in createUser().`
-                : detail,
-          input,
-          status: input ? "requires_input" : "pending",
-        })),
+        step: checklist && {
+          id: stepId,
+          type: "checklist",
+          title: checklist.title,
+          description: checklist.description,
+          actions: { submit: checklist.submit },
+          items: checklist.items.map(({ id, title, detail, input }) => ({
+            id,
+            title,
+            detail,
+            input,
+            status: input ? "requires_input" : "pending",
+          })),
+        },
       };
+    }
 
-    case "verify": {
+    case "enable": {
       const { email, delay } = composed(decisions);
-      const deploy = decisions.deploy;
-      const inbox =
-        (deploy?.type === "values" ? deploy.values.inbox : undefined) ??
-        email.replyTo ??
-        email.from.email;
+      const inResend = livesIn(decisions) === "resend";
 
       return {
-        id: "verify",
+        step: {
+        id: "enable",
         type: "approval",
-        title: "Turn on the welcome email?",
-        description: "Every new signup gets this email from now on.",
-        actions: { submit: "enable automation" },
+        title: inResend ? "Turn on the welcome email?" : "Ship the welcome email?",
+        description: inResend
+          ? "Every new signup gets this email from now on."
+          : "Once the pull request is merged, every new signup gets this email.",
+        actions: { submit: inResend ? "enable automation" : "approve for merge" },
         summary: [
-          { label: "Trigger", value: "user.created, fired once by createUser()" },
+          {
+            label: "Trigger",
+            value: inResend
+              ? "user.created, fired once by createUser()"
+              : "createUser(), once per user",
+          },
           {
             label: "Sends",
             value: delay === "Right away" ? delay : `${delay} after signup`,
           },
           { label: "Email", value: email.subject },
           { label: "From", value: sender(email) },
-          { label: "Replies", value: inbox },
+          { label: "Replies", value: inboxIn(decisions) },
           {
-            label: "Checks",
-            value:
-              "Domain verified. Links resolve. Variable fallbacks set. Unsubscribe link present.",
+            label: "Test",
+            value: `Sent to ${valueIn(decisions, "test", "sample") ?? "nobody yet"}`,
           },
         ],
+        },
       };
     }
+
+    default:
+      return {};
   }
 };
 
 export const createWelcomeEmailAgent = (context: AgentContext): Agent => {
   const decisions: Record<string, Response> = {};
   const generating = new Set<string>();
-  const deployed = new Set<string>();
+  // checklist items the script has already "run", as step/item.
+  const ran = new Set<string>();
+  // drafts by facts and voice, so a voice that was already written is instant.
+  const drafts = new Map<string, Promise<Written>>();
+  // the directions first written for a set of facts. later voices keep them.
+  const kept = new Map<string, string[]>();
+  // counts tune requests, so a slow answer never overwrites a newer one.
+  let asked = 0;
+  // what is known about the product before the user's corrections.
+  let report: Facts = sampleFacts;
+  let learning: Promise<Learned> | undefined;
+
+  // Reads the repository once. Until it has, and whenever it can't, the flow
+  // shows the sample and says so.
+  const learn = (): Promise<Learned> => {
+    const asking = context.repository
+      ? context.generate("understand", { repository: context.repository })
+      : Promise.resolve<Generated>({
+          status: "unavailable",
+          why: "Choose a repository in the connect step to read yours.",
+        });
+
+    learning ??= asking
+      .then((result): Learned => {
+        if (result.status === "unavailable") {
+          return { note: `Sample findings. ${result.why}` };
+        }
+
+        const facts =
+          result.status === "generated" ? readFacts(result.content) : undefined;
+
+        if (!facts) {
+          // not kept, so the next visit reads again.
+          learning = undefined;
+
+          return {
+            note: "Sample findings, not read from this repository.",
+            problem:
+              result.status === "failed"
+                ? result.error
+                : "the model's answer could not be used.",
+          };
+        }
+
+        report = facts;
+
+        return {};
+      })
+      .catch((): Learned => {
+        learning = undefined;
+
+        return {
+          note: "Sample findings, not read from this repository.",
+          problem: "the repository could not be read.",
+        };
+      });
+
+    return learning;
+  };
+
+  const write = (voice: Voice): Promise<Written> => {
+    const facts = briefOf(factsIn(decisions, report));
+    const about = JSON.stringify(facts);
+    const key = JSON.stringify([about, voice]);
+    const drafted = drafts.get(key);
+
+    if (drafted) {
+      return drafted;
+    }
+
+    const sample = (problem?: string): Written => ({
+      directions: sampleDirections(voice),
+      note: "Sample copy, not written for this product.",
+      problem,
+    });
+
+    const writing = context
+      .generate("directions", { facts, voice, keep: kept.get(about) })
+      .then((result): Written => {
+        if (result.status === "unavailable") {
+          return { ...sample(), note: `Sample copy. ${result.why}` };
+        }
+
+        const directions =
+          result.status === "generated" ? readDirections(result.content) : [];
+
+        // a knob needs at least two positions.
+        if (directions.length < 2) {
+          // not kept, so the next visit asks again.
+          drafts.delete(key);
+
+          return sample(
+            result.status === "failed"
+              ? result.error
+              : "the model's answer could not be used.",
+          );
+        }
+
+        if (!kept.has(about)) {
+          kept.set(
+            about,
+            directions.map(({ label }) => label),
+          );
+        }
+
+        return { directions };
+      })
+      .catch((): Written => {
+        drafts.delete(key);
+
+        return sample("the copy could not be requested.");
+      });
+
+    drafts.set(key, writing);
+
+    return writing;
+  };
+
+  const sources: Sources = {
+    repository: context.repository,
+    learn,
+    report: () => report,
+    write,
+  };
+
+  const build = (stepId: string, draft?: Response) =>
+    buildStep(stepId, decisions, sources, draft);
 
   return (event, emit) => {
     const later = (delay: number, message: AgentMessage) =>
       setTimeout(() => emit(message), delay);
 
+    const warn = (stepId: string, problem: string | undefined) => {
+      if (problem) {
+        emit({ type: "error", stepId, message: problem });
+      }
+    };
+
     switch (event.type) {
-      case "ready":
+      case "ready": {
         Object.assign(decisions, event.completed);
+
+        // A previous visit already read the repository: take what it found
+        // from the step it left behind instead of reading again. With no
+        // such step, as after "start over", nothing is known yet.
+        const before = event.steps.understand;
+
+        report = sampleFacts;
+        learning = undefined;
+
+        if (before?.type === "review" && !before.description) {
+          const found = Object.fromEntries(
+            before.groups.flatMap(({ fields }) =>
+              fields.map(({ id, value }) => [id, value]),
+            ),
+          );
+          const facts = readFacts(
+            Object.fromEntries(
+              Object.keys(sampleFacts).map((id) => [id, found[id]]),
+            ),
+          );
+
+          if (facts) {
+            report = facts;
+            learning = Promise.resolve({});
+          }
+        }
+
         later(0, { type: "session", session });
         return;
+      }
 
       case "navigate": {
         const { stepId } = event;
+
+        // Work ahead: whenever the user is looking at what was learned, the
+        // copy is being written from it, so the three directions are there
+        // when they move on. This covers a session that was resumed, where
+        // the understand step is not made again.
+        if (stepId === "understand" && !event.needsStep) {
+          void write(voiceOf({}));
+        }
 
         if (!event.needsStep || generating.has(stepId)) {
           return;
         }
 
-        const step = buildStep(stepId, decisions, context);
-
-        if (!step) {
-          later(0, {
-            type: "error",
-            stepId,
-            message: `the demo has no data for "${stepId}".`,
-          });
-          return;
-        }
-
         generating.add(stepId);
 
-        if (stepId === "deploy") {
-          deployed.clear();
+        // a checklist that is made again starts over.
+        for (const done of ran) {
+          if (done.startsWith(`${stepId}/`)) {
+            ran.delete(done);
+          }
         }
 
-        setTimeout(() => {
+        build(stepId).then(({ step, problem }) => {
           generating.delete(stepId);
-          emit({ type: "step", step });
-        }, 700);
+
+          if (step) {
+            emit({ type: "step", step });
+            warn(stepId, problem);
+
+            // The same work ahead, for a step that was just learned. If the
+            // user corrects a fact, the copy is written again.
+            if (stepId === "understand") {
+              void write(voiceOf({}));
+            }
+          } else {
+            emit({
+              type: "error",
+              stepId,
+              message: `there is nothing to show for "${stepId}".`,
+            });
+          }
+        });
         return;
       }
 
@@ -691,48 +995,47 @@ export const createWelcomeEmailAgent = (context: AgentContext): Agent => {
         decisions[stepId] = response;
 
         if (response.type === "approval" && response.approved) {
-          const step = buildStep(stepId, decisions, context);
-
-          if (step?.type === "approval") {
-            later(900, {
-              type: "step",
-              step: {
-                ...step,
-                result: {
-                  status: "completed",
-                  detail: "Demo run. Nothing was created or sent.",
+          build(stepId).then(({ step }) => {
+            if (step?.type === "approval") {
+              later(900, {
+                type: "step",
+                step: {
+                  ...step,
+                  result: {
+                    status: "completed",
+                    detail: "Demo run. Nothing was created or sent.",
+                  },
                 },
-              },
-            });
-          }
+              });
+            }
+          });
         }
         return;
       }
 
       case "tune": {
-        const step = buildStep(event.stepId, decisions, context, event.response);
+        const { stepId } = event;
+        const mine = ++asked;
 
-        if (step) {
-          later(150, { type: "step", step });
-        }
+        build(stepId, event.response).then(({ step, problem }) => {
+          // a newer request is on its way: this answer is already stale.
+          if (step && mine === asked) {
+            emit({ type: "step", step });
+            warn(stepId, problem);
+          }
+        });
         return;
       }
 
-      case "refine":
-        later(500, {
-          type: "error",
-          stepId: event.stepId,
-          message:
-            "the demo runs on fixed data, so it can't act on written instructions yet.",
-        });
-        return;
-
       case "run": {
         const { stepId, values } = event;
+        const items = checklistFor(stepId, decisions, context)?.items ?? [];
         let delay = 0;
 
-        for (const item of deployItems) {
-          if (deployed.has(item.id)) {
+        for (const item of items) {
+          const key = `${stepId}/${item.id}`;
+
+          if (ran.has(key)) {
             continue;
           }
 
@@ -746,7 +1049,7 @@ export const createWelcomeEmailAgent = (context: AgentContext): Agent => {
             continue;
           }
 
-          deployed.add(item.id);
+          ran.add(key);
           later((delay += 300), {
             type: "progress",
             stepId,

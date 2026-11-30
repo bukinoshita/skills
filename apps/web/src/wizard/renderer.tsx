@@ -1,7 +1,7 @@
 "use client";
 
 import {
-  type FormEvent,
+  type CSSProperties,
   useEffect,
   useReducer,
   useRef,
@@ -153,7 +153,7 @@ export const Wizard = ({ transport, name }: WizardProps) => {
   const step = current ? state.steps[current] : undefined;
   const reason = current ? state.waiting[current] : undefined;
   // a tune keeps the controls live; anything else holds the step.
-  const waiting = reason === "revise";
+  const waiting = reason === "run";
   const tuning = reason === "tune";
   const tuneTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
@@ -183,6 +183,7 @@ export const Wizard = ({ transport, name }: WizardProps) => {
     transport.send({
       type: "ready",
       sessionId: saved?.session?.id,
+      steps: saved?.steps ?? {},
       completed: saved?.completed ?? {},
     });
 
@@ -245,25 +246,10 @@ export const Wizard = ({ transport, name }: WizardProps) => {
     }, 200);
   };
 
-  const refine = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-
-    const field = event.currentTarget.elements.namedItem("instructions");
-    const instructions = field instanceof HTMLInputElement ? field.value : "";
-
-    if (!instructions.trim()) {
-      return;
-    }
-
-    dispatch({ type: "wait", stepId: current, reason: "revise" });
-    transport.send({ type: "refine", stepId: current, instructions });
-    event.currentTarget.reset();
-  };
-
   const startOver = () => {
     save(storageKey, undefined);
     dispatch({ type: "reset" });
-    transport.send({ type: "ready", completed: {} });
+    transport.send({ type: "ready", steps: {}, completed: {} });
   };
 
   const primary = ((): Primary | undefined => {
@@ -291,7 +277,7 @@ export const Wizard = ({ transport, name }: WizardProps) => {
         label: running ? "running" : label,
         disabled: running,
         onClick: () => {
-          dispatch({ type: "wait", stepId: current, reason: "revise" });
+          dispatch({ type: "wait", stepId: current, reason: "run" });
           transport.send({ type: "run", stepId: current, values });
         },
       };
@@ -309,6 +295,20 @@ export const Wizard = ({ transport, name }: WizardProps) => {
 
   return (
     <div className={styles.wizard}>
+      {/* how far through the steps this is, at a glance. */}
+      <div
+        role="progressbar"
+        aria-label="progress"
+        aria-valuemin={1}
+        aria-valuemax={session.outline.length}
+        aria-valuenow={index + 1}
+        aria-valuetext={`step ${index + 1} of ${session.outline.length}`}
+        className={styles.progress}
+        style={
+          { "--portion": (index + 1) / session.outline.length } as CSSProperties
+        }
+      />
+
       <header className={styles.header}>
         <p className={styles.skill}>{session.skill.title}</p>
 
@@ -393,19 +393,6 @@ export const Wizard = ({ transport, name }: WizardProps) => {
           >
             back
           </button>
-        ) : null}
-
-        {step?.actions?.refine ? (
-          <form onSubmit={refine} className={styles.refine}>
-            <input
-              name="instructions"
-              aria-label="ask for a change"
-              placeholder={waiting ? "revising" : "ask for a change"}
-              disabled={waiting}
-              autoComplete="off"
-              className={styles.field}
-            />
-          </form>
         ) : null}
 
         {primary ? (

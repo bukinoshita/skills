@@ -26,7 +26,7 @@ const emailBlockSchema = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("divider") }),
 ]);
 
-const emailSchema = z.strictObject({
+export const emailSchema = z.strictObject({
   from: z.strictObject({ name: z.string(), email: z.string() }),
   replyTo: z.string().optional(),
   subject: z.string(),
@@ -128,8 +128,6 @@ const dialValues = z.record(z.string(), z.union([z.number(), z.string(), point])
 const actionsSchema = z.strictObject({
   // label of the primary action. defaults to "continue".
   submit: z.string().min(1).optional(),
-  // the user may ask for changes in their own words.
-  refine: z.boolean().optional(),
   // the user may select more than one option.
   combine: z.boolean().optional(),
 });
@@ -301,10 +299,12 @@ export const agentMessageSchema = z.discriminatedUnion("type", [
 const completed = z.record(z.string(), responseSchema);
 
 export const wizardEventSchema = z.discriminatedUnion("type", [
-  // sent once on connect, with any decisions restored from a previous visit.
+  // sent once on connect, with what a previous visit left behind: the steps
+  // the agent already provided, and the decisions made on them.
   z.strictObject({
     type: z.literal("ready"),
     sessionId: id.optional(),
+    steps: z.record(z.string(), stepSchema),
     completed,
   }),
   // the user is now on this step. `needsStep` asks the agent to provide it.
@@ -317,11 +317,6 @@ export const wizardEventSchema = z.discriminatedUnion("type", [
     type: z.literal("submit"),
     stepId: id,
     response: responseSchema,
-  }),
-  z.strictObject({
-    type: z.literal("refine"),
-    stepId: id,
-    instructions: z.string().min(1),
   }),
   // a dial only the agent can interpret moved. the response is the draft as
   // it stands; the agent answers with the step, regenerated to match.
@@ -342,9 +337,9 @@ export const wizardStateSchema = z.strictObject({
   responses: completed,
   // responses as last submitted. its keys are the completed steps.
   completed,
-  // steps waiting on the agent: for a revision that replaces the draft, or
-  // for a tune that regenerates the artifact under the user's dials.
-  waiting: z.record(z.string(), z.enum(["revise", "tune"])),
+  // steps waiting on the agent: for a checklist to run, or for a tune that
+  // regenerates the artifact under the user's dials.
+  waiting: z.record(z.string(), z.enum(["run", "tune"])),
   error: z
     .strictObject({ stepId: id.optional(), message: z.string() })
     .optional(),

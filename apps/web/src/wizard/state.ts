@@ -135,7 +135,7 @@ const receive = (state: WizardState, message: AgentMessage): WizardState => {
               },
             }
           : reason
-            ? // a step the user asked to revise replaces their draft.
+            ? // a step the agent makes again replaces what was typed into it.
               without(state.responses, [step.id])
             : state.responses,
         waiting: without(state.waiting, [step.id]),
