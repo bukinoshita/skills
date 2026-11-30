@@ -5,6 +5,7 @@ import {
   eventSending,
 } from "@/lib/resend/describe-resend-setup";
 import { emailEntities } from "@/lib/resend/escape-email-text";
+import { sendingStatuses } from "@/lib/resend/find-sender-problem";
 import type { ResendUrls } from "@/lib/resend/get-resend-urls";
 import { listEmails } from "@/lib/skills/read-emails";
 
@@ -60,9 +61,9 @@ const close = (text: string): string =>
 const pick = (items: readonly unknown[], one: string, many: string): string =>
   items.length === 1 ? one : many;
 
-const join = (items: readonly string[]): string =>
+const join = (items: readonly string[], word = "and"): string =>
   items.length > 1
-    ? `${items.slice(0, -1).join(", ")} and ${items.at(-1)}`
+    ? `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`
     : (items[0] ?? "");
 
 const quote = (value: unknown): string =>
@@ -171,7 +172,10 @@ const describeAccess = (plan: Plan): readonly string[] => {
     `If you cannot list the domains, stop. Tell the owner the exact failure, without the key. Do not sign in for them, and do not create a key. They can connect the Resend MCP server to you (${mcpGuide}), or put an API key with full access in your environment. They can also do the whole setup in the browser, without you: ${setupUrl}`,
     ...(automations.length > 0
       ? [
-          "A domain can send when its status is `verified`, `partially_verified` or `partially_failed`, and its `capabilities.sending` is not `disabled`. If no domain in the list can send, stop: the owner has to verify a domain in Resend first. Do not add or verify a domain, and do not change DNS.",
+          `A domain can send when its status is ${join(
+            sendingStatuses.map((status) => `\`${status}\``),
+            "or",
+          )}, and its \`capabilities.sending\` is not \`disabled\`. If no domain in the list can send, stop: the owner has to verify a domain in Resend first. Do not add or verify a domain, and do not change DNS.`,
         ]
       : []),
     ...(questions.length === 0 ? describeSenders(plan) : []),
