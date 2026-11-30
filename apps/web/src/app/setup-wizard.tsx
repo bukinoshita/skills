@@ -387,7 +387,6 @@ export const SetupWizard = ({
           needs={{ resend: setup.resend.length > 0, github: Boolean(setup.pr) }}
           connections={connections}
           repository={repository}
-          nextLabel="next"
           getConnectionsAction={getConnectionsAction}
           onConnections={setConnections}
           onRepository={setRepository}

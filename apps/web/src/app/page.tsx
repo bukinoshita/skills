@@ -22,11 +22,7 @@ const Page = () => (
         openPullRequestAction={openPullRequest.bind(null, skill)}
       />
 
-      <AgentSetup
-        skill={skill}
-        loadSetupAction={loadSetup.bind(null, skill)}
-        getConnectionsAction={getConnections}
-      />
+      <AgentSetup skill={skill} />
     </div>
   </main>
 );

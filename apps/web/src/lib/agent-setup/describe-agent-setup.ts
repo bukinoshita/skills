@@ -1,5 +1,6 @@
 import type { Question, ResendEntity, Setup } from "@skills/setup/parse-setup";
 import { buildRules, libraryCode } from "@/lib/agent/missing-code";
+import type { GithubUrls } from "@/lib/github/get-github-urls";
 import { buildResendAutomation } from "@/lib/resend/build-resend-automation";
 import {
   describeResendAutomations,
@@ -9,26 +10,30 @@ import { emailEntities } from "@/lib/resend/escape-email-text";
 import { sendingStatuses } from "@/lib/resend/find-sender-problem";
 import type { ResendUrls } from "@/lib/resend/get-resend-urls";
 import { listEmails } from "@/lib/skills/read-emails";
-import { needsRepository } from "./needs-repository";
 
 export type AgentEmail = Readonly<{ url: string; sha256: string }>;
-
-export type AgentRepository = Readonly<{ name: string; url: string }>;
 
 type AgentSetup = Readonly<{
   skill: string;
   setup: Setup;
   resend: ResendUrls;
+  github: GithubUrls;
   setupUrl: string;
   emails: Readonly<Record<string, AgentEmail>>;
-  repository?: AgentRepository;
 }>;
 
 type Template = Extract<ResendEntity, { kind: "template" }>;
 
 type Automation = Extract<ResendEntity, { kind: "automation" }>;
 
-type Step = "check" | "values" | "create" | "change" | "pullRequest" | "report";
+type Step =
+  | "connect"
+  | "check"
+  | "values"
+  | "create"
+  | "change"
+  | "pullRequest"
+  | "report";
 
 type Plan = Readonly<{
   skill: string;
@@ -38,13 +43,19 @@ type Plan = Readonly<{
   events: readonly string[];
   emails: readonly AgentEmail[];
   task: string | undefined;
-  repository: AgentRepository | undefined;
+  usesResend: boolean;
+  usesGithub: boolean;
   resend: ResendUrls;
+  github: GithubUrls;
   setupUrl: string;
   at: (step: Step) => number;
 }>;
 
+type Uses = Pick<Plan, "usesResend" | "usesGithub">;
+
 const mcpGuide = "https://resend.com/docs/mcp-server";
+
+const mcpServer = "https://mcp.resend.com/mcp";
 
 const titles = {
   check: "Check before you create anything",
@@ -53,7 +64,7 @@ const titles = {
   change: "Change the code",
   pullRequest: "Open a pull request",
   report: "Report",
-} satisfies Record<Step, string>;
+} satisfies Record<Exclude<Step, "connect">, string>;
 
 const formats = {
   text: "One line of text",
@@ -109,7 +120,7 @@ const describeSenders = ({
     : [];
 
 const describeOutcome = (
-  { templates, events, automations, task, repository }: Plan,
+  { templates, events, automations, task }: Plan,
   setup: Setup,
 ): readonly string[] => [
   "## What this sets up",
@@ -125,11 +136,8 @@ const describeOutcome = (
         ].join("\n"),
       ]
     : []),
-  ...(task && repository
-    ? [
-        `In the GitHub repository \`${repository.name}\`, as a pull request:`,
-        `- ${task}`,
-      ]
+  ...(task
+    ? ["In the code of their app, on GitHub, as a pull request:", `- ${task}`]
     : []),
   ...(automations.length > 0
     ? [
@@ -138,58 +146,83 @@ const describeOutcome = (
     : []),
 ];
 
-// A clone is made in the first step: with a repository, the steps that change
-// nothing have to say where.
-const describePlaces = ({
+const describeQuiet = ({ usesResend, usesGithub }: Uses): string =>
+  join([
+    ...(usesResend ? ["create nothing in Resend"] : []),
+    ...(usesGithub ? ["change nothing in the repository"] : []),
+  ]);
+
+const describeRules = ({
+  questions,
   templates,
   automations,
-  repository,
-}: Plan): string => {
-  if (!repository) {
-    return "";
+  task,
+  usesResend,
+  usesGithub,
+  at,
+}: Plan): readonly string[] => [
+  "## Rules",
+  [
+    `- Steps ${at("connect")} ${questions.length > 0 ? `to ${at("values")}` : `and ${at("check")}`} ${describeQuiet({ usesResend, usesGithub })}. Finish them first. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
+    `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
+    ...(automations.length > 0
+      ? [
+          `- Leave ${pick(automations, "the automation", "the automations")} turned off. Do not send an event or an email, not even to try it.`,
+        ]
+      : []),
+    ...(automations.length === 0 && templates.length > 0
+      ? ["- Do not send an email, not even to try it."]
+      : []),
+    ...(task
+      ? [
+          "- Do not merge the pull request, push to the default branch or deploy.",
+        ]
+      : []),
+    "- Never ask for an API key, a token or a password in the chat. Never print, log or commit one.",
+    "- Report only what a response confirmed.",
+  ].join("\n"),
+];
+
+const describeGithub = ({
+  task,
+  usesGithub,
+  github,
+  setupUrl,
+  at,
+}: Plan): readonly string[] =>
+  usesGithub
+    ? [
+        `**GitHub.** The code of the owner's app is in a repository on GitHub, at \`${github.url}\`. ${task ? "You need to read it, to push a branch to it and to open a pull request in it" : `You need to read it: the values of step ${at("values")} come from it`}. Any of these gives you that access: a connector or an MCP server for GitHub that is connected to you, the GitHub CLI when \`gh\` is signed in, or git with the credentials of this machine.`,
+        "If you have none of them, or yours cannot reach the repository, get the access: ask the place you run in for access to it, connect a connector or an MCP server for GitHub, or sign in with `gh auth login`.",
+        "Then find the repository:",
+        [
+          "- If the owner named it, it is that one.",
+          "- If you are in a checkout of the app, it is the repository of that checkout: its remotes name it.",
+          "- Otherwise ask the owner which repository holds the app. List the ones that you can see on GitHub, and say which one you think it is. Do not choose for them, and do not go on before they answer.",
+        ].join("\n"),
+        "The folder you are in is not the codebase, unless it is a checkout of that repository. When it is not, its files stay as they are, whatever they hold: do not use them for this setup, and do not change them.",
+        "Then get to the code:",
+        [
+          "- If you are in a checkout of the repository, work there.",
+          "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
+          "- If you cannot run git but your tools for GitHub can read and change a repository, use them on it.",
+        ].join("\n"),
+        `If you cannot read the repository, even with the owner, stop. Tell them the exact failure. GitHub answers the same way for a repository that does not exist and for one that you may not see: say so. Do not work in another codebase instead. They can also do the whole setup in the browser, without you: ${setupUrl}`,
+      ]
+    : [];
+
+const describeAccess = ({
+  usesResend,
+  usesGithub,
+  resend,
+  setupUrl,
+}: Plan): readonly string[] => {
+  if (!usesResend) {
+    return [];
   }
 
-  return templates.length + automations.length > 0
-    ? " in Resend or on GitHub"
-    : " on GitHub";
-};
-
-const describeRules = (plan: Plan): readonly string[] => {
-  const { questions, templates, automations, task, at } = plan;
-  const places = describePlaces(plan);
-  const checks =
-    questions.length > 0
-      ? `Steps ${at("check")} and ${at("values")} change nothing${places}. Finish them`
-      : `Step ${at("check")} changes nothing${places}. Finish it`;
-
-  return [
-    "## Rules",
-    [
-      `- ${checks} before you create anything${places ? " there" : ""}. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
-      `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
-      ...(automations.length > 0
-        ? [
-            `- Leave ${pick(automations, "the automation", "the automations")} turned off. Do not send an event or an email, not even to try it.`,
-          ]
-        : []),
-      ...(automations.length === 0 && templates.length > 0
-        ? ["- Do not send an email, not even to try it."]
-        : []),
-      ...(task
-        ? [
-            "- Do not merge the pull request, push to the default branch or deploy.",
-          ]
-        : []),
-      "- Never ask for an API key in the chat. Never print, log or commit one.",
-      "- Report only what a response confirmed.",
-    ].join("\n"),
-  ];
-};
-
-const describeAccess = (plan: Plan): readonly string[] => {
-  const { questions, automations, repository, resend, setupUrl } = plan;
   const { host } = new URL(resend.apiUrl);
-  const envFile = repository
+  const envFile = usesGithub
     ? "your checkout of the repository, such as `.env.local`. Do not take a key from another project, even the one you were started in: it may be for another Resend account."
     : "the project, such as `.env.local`.";
 
@@ -200,15 +233,45 @@ const describeAccess = (plan: Plan): readonly string[] => {
       "2. The Resend CLI, if `resend` is installed and has an API key.",
       `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of ${envFile} Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
     ].join("\n"),
+    `If you have none of them, connect the Resend MCP server yourself. It is at \`${mcpServer}\`, and ${mcpGuide} says how to add it where you run. It signs in in the browser of the owner, without a key: ask them to approve it.`,
     `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
     "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
-    `If you cannot list the domains, stop. Tell the owner the exact failure, without the key. Do not sign in for them, and do not create a key. They can connect the Resend MCP server to you (${mcpGuide}), or put an API key with full access in your environment. They can also do the whole setup in the browser, without you: ${setupUrl}`,
+    `If you cannot list the domains, the access is missing or is not enough: get it, as above. If you still cannot, even with the owner, stop. Tell them the exact failure, without the key. They can also put an API key with full access in your environment, or do the whole setup in the browser, without you: ${setupUrl}`,
+  ];
+};
+
+const describeConnect = (plan: Plan): readonly string[] => {
+  const { usesResend, usesGithub } = plan;
+  const accounts =
+    usesGithub && usesResend
+      ? "the owner's GitHub and to their Resend account"
+      : usesGithub
+        ? "the owner's GitHub"
+        : "the Resend account of the owner";
+
+  return [
+    `This setup is done with your access to ${accounts}. Getting that access is your job, and it comes first.`,
+    [
+      "- Use the access you already have.",
+      "- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.",
+      "- Ask the owner only for what only they can do, such as approving a request or signing in in their browser. Ask for all of it in one message, tell them exactly what to do, wait for them, then go on.",
+      "- Never ask for a password, a key or a token in the chat, and never create one.",
+    ].join("\n"),
+    ...describeGithub(plan),
+    ...describeAccess(plan),
+  ];
+};
+
+const describeDomains = (plan: Plan): readonly string[] => {
+  const { questions, automations, at } = plan;
+
+  return [
     ...(automations.length > 0
       ? [
-          `A domain can send when its status is ${join(
+          `**The domains.** A domain can send when its status is ${join(
             sendingStatuses.map((status) => `\`${status}\``),
             "or",
-          )}, and its \`capabilities.sending\` is not \`disabled\`. If no domain in the list can send, stop: the owner has to verify a domain in Resend first. Do not add or verify a domain, and do not change DNS.`,
+          )}, and its \`capabilities.sending\` is not \`disabled\`. If no domain in the list of step ${at("connect")} can send, stop: the owner has to verify a domain in Resend first. Do not add or verify a domain, and do not change DNS.`,
         ]
       : []),
     ...(questions.length === 0 ? describeSenders(plan) : []),
@@ -226,58 +289,32 @@ const describeEmails = ({ emails }: Plan): readonly string[] =>
       ]
     : [];
 
-const describeRepository = ({
-  repository,
-  task,
-  setupUrl,
-  at,
-}: Plan): readonly string[] => {
-  if (!repository) {
-    return [];
-  }
-
-  const { name, url } = repository;
+const describeCheck = (plan: Plan): readonly string[] => {
+  const { questions, automations, task, at } = plan;
+  const again = `start again from step ${at("connect")} with their answer`;
 
   return [
-    `**The repository.** The owner chose the GitHub repository \`${name}\` for this setup: ${url}. Work in that repository and nowhere else: ${task ? "the code is read there and changed there, and the pull request is opened there" : `the values of step ${at("values")} come from there`}. The folder you are in is not part of this setup, unless it is a checkout of that repository.`,
-    "Get to the repository with the access to GitHub that you already have:",
-    [
-      `- If you are in a checkout of it, work there. You are in one when a remote of the git repository you are in is \`${name}\` on GitHub.`,
-      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
-      `- If you cannot run git but you have tools that read and change a repository on GitHub, use them on \`${name}\`.`,
-    ].join("\n"),
-    "When the folder you were in is not that repository, its files stay as they are, whatever they hold. Do not use them for this setup, and do not change them.",
-    `If you cannot read the repository, stop. Tell the owner the exact failure. GitHub answers the same way for a repository that does not exist and for one that you may not see: say so. Do not sign in for them, and do not work in another codebase instead. They can give you access to GitHub, or open you in a checkout of the repository. At ${setupUrl} they can choose another repository and copy the prompt again, or do the whole setup in the browser, without you.`,
+    ...(task
+      ? [
+          `**The codebase.** The task of step ${at("change")} is: ${task}`,
+          `The repository of step ${at("connect")} must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even when the owner named it. If it is not that app, tell the owner what it is, ask them which repository holds the app, and ${again}. If you cannot tell, ask the owner, and do not go on before they answer.`,
+          `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, tell the owner, ask them which repository holds it, and ${again}. If the task says to build it, go on: step ${at("change")} builds it.`,
+          ...(automations.length > 0
+            ? [
+                `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,
+              ]
+            : []),
+        ]
+      : []),
+    ...(!task && questions.length > 0
+      ? [
+          `**The codebase.** The repository of step ${at("connect")} must be the codebase of the owner's product: the values of step ${at("values")} come from it. If it is not, tell the owner what it is, ask them which repository holds their product, and ${again}.`,
+        ]
+      : []),
+    ...describeDomains(plan),
+    ...describeEmails(plan),
   ];
 };
-
-const describeCodebase = ({
-  task,
-  automations,
-  setupUrl,
-  at,
-}: Plan): readonly string[] =>
-  task
-    ? [
-        `**The codebase.** The task of step ${at("change")} is: ${task}`,
-        `The repository must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app at ${setupUrl}, and send you the prompt that it copies. If you cannot tell, ask the owner, and do not go on before they answer.`,
-        `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is at ${setupUrl}, and send you the prompt that it copies. If the task says to build it, go on: step ${at("change")} builds it.`,
-        ...(automations.length > 0
-          ? [
-              `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,
-            ]
-          : []),
-      ]
-    : [];
-
-const describeCheck = (plan: Plan): readonly string[] => [
-  ...describeRepository(plan),
-  ...describeCodebase(plan),
-  ...(plan.templates.length + plan.automations.length > 0
-    ? describeAccess(plan)
-    : []),
-  ...describeEmails(plan),
-];
 
 const describeValues = (plan: Plan): readonly string[] => {
   const { questions } = plan;
@@ -424,7 +461,7 @@ const listWhatIsLeft = ({ automations, task }: Plan): readonly string[] => [
 ];
 
 const describeReport = (plan: Plan): readonly string[] => {
-  const { questions, templates, automations, task, repository, resend, at } =
+  const { questions, templates, automations, task, usesGithub, resend, at } =
     plan;
   const left = listWhatIsLeft(plan);
   const links = [
@@ -440,9 +477,9 @@ const describeReport = (plan: Plan): readonly string[] => {
     "Tell the owner, briefly:",
     [
       ...(questions.length > 0 ? ["- The values you used."] : []),
-      ...(repository
+      ...(usesGithub
         ? [
-            `- Where you worked on \`${repository.name}\`: the checkout you were in, or a new clone and its folder.`,
+            "- The repository, the access to GitHub you used, and where you worked: the checkout you were in, or a new clone and its folder.",
           ]
         : []),
       ...(links.length > 0
@@ -468,6 +505,7 @@ const describeReport = (plan: Plan): readonly string[] => {
 };
 
 const describers = {
+  connect: describeConnect,
   check: describeCheck,
   values: describeValues,
   create: describeCreate,
@@ -476,13 +514,18 @@ const describers = {
   report: describeReport,
 } satisfies Record<Step, (plan: Plan) => readonly string[]>;
 
+const describeTitle = (step: Step, { usesGithub, usesResend }: Uses): string =>
+  step === "connect"
+    ? `Connect to ${join([...(usesGithub ? ["GitHub"] : []), ...(usesResend ? ["Resend"] : [])])}`
+    : titles[step];
+
 export const describeAgentSetup = ({
   skill,
   setup,
   resend,
+  github,
   setupUrl,
   emails,
-  repository,
 }: AgentSetup): string => {
   const templates = setup.resend.filter((entity) => entity.kind === "template");
   const automations = setup.resend.filter(
@@ -490,6 +533,7 @@ export const describeAgentSetup = ({
   );
   const files = listEmails(setup);
   const steps: readonly Step[] = [
+    "connect",
     "check",
     ...(setup.questions.length > 0 ? (["values"] as const) : []),
     ...(setup.resend.length > 0 ? (["create"] as const) : []),
@@ -506,8 +550,10 @@ export const describeAgentSetup = ({
       Object.hasOwn(emails, file) ? [emails[file]] : [],
     ),
     task: setup.pr ? close(setup.pr.trim()) : undefined,
-    repository: needsRepository(setup) ? repository : undefined,
+    usesResend: setup.resend.length > 0,
+    usesGithub: Boolean(setup.pr) || setup.questions.length > 0,
     resend,
+    github,
     setupUrl,
     at: (step) => steps.indexOf(step) + 1,
   };
@@ -516,17 +562,13 @@ export const describeAgentSetup = ({
     throw new Error("an email of the setup was not read");
   }
 
-  if (needsRepository(setup) && !plan.repository) {
-    throw new Error("the repository of the setup was not given");
-  }
-
   return `${[
     `# Set up ${skill}`,
-    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. ${plan.repository ? `They chose the GitHub repository \`${plan.repository.name}\` for it. ` : ""}Do the steps in order.`,
+    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. Do the steps in order.`,
     ...describeOutcome(plan, setup),
     ...describeRules(plan),
     ...steps.flatMap((step) => [
-      `## ${plan.at(step)}. ${titles[step]}`,
+      `## ${plan.at(step)}. ${describeTitle(step, plan)}`,
       ...describers[step](plan),
     ]),
   ].join("\n\n")}\n`;

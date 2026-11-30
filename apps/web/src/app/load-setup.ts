@@ -10,7 +10,7 @@ export type SetupLoad =
 
 const unavailable: SetupLoad = {
   status: "failed",
-  error: "this skill can't be set up yet.",
+  error: "this skill can't be set up in one click yet.",
 };
 
 const unread: SetupLoad = {
