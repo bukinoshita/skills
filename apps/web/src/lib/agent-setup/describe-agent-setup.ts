@@ -138,28 +138,34 @@ const describeOutcome = (
     : []),
 ];
 
-const describeUnchanged = ({
+// A clone is made in the first step: with a repository, the steps that change
+// nothing have to say where.
+const describePlaces = ({
   templates,
   automations,
   repository,
 }: Plan): string => {
   if (!repository) {
-    return "nothing";
+    return "";
   }
 
   return templates.length + automations.length > 0
-    ? "nothing in Resend or on GitHub"
-    : "nothing on GitHub";
+    ? " in Resend or on GitHub"
+    : " on GitHub";
 };
 
 const describeRules = (plan: Plan): readonly string[] => {
   const { questions, templates, automations, task, at } = plan;
-  const unchanged = describeUnchanged(plan);
+  const places = describePlaces(plan);
+  const checks =
+    questions.length > 0
+      ? `Steps ${at("check")} and ${at("values")} change nothing${places}. Finish them`
+      : `Step ${at("check")} changes nothing${places}. Finish it`;
 
   return [
     "## Rules",
     [
-      `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change ${unchanged}. Finish them` : `Step ${at("check")} changes ${unchanged}. Finish it`} before you create anything. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
+      `- ${checks} before you create anything${places ? " there" : ""}. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
       `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
       ...(automations.length > 0
         ? [
@@ -233,11 +239,11 @@ const describeRepository = ({
   const { name, url } = repository;
 
   return [
-    `**The repository.** The owner chose the GitHub repository \`${name}\` for this setup: ${url}. That repository is the codebase. ${task ? "The code is read there and changed there, and the pull request is opened there" : `The values of step ${at("values")} come from there`}. The folder you are in is not part of this setup, unless it is a checkout of that repository.`,
+    `**The repository.** The owner chose the GitHub repository \`${name}\` for this setup: ${url}. Work in that repository and nowhere else: ${task ? "the code is read there and changed there, and the pull request is opened there" : `the values of step ${at("values")} come from there`}. The folder you are in is not part of this setup, unless it is a checkout of that repository.`,
     "Get to the repository with the access to GitHub that you already have:",
     [
       `- If you are in a checkout of it, work there. You are in one when a remote of the git repository you are in is \`${name}\` on GitHub.`,
-      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. Cloning changes nothing on GitHub.",
+      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If the clone of an earlier time is still there, use it. Cloning changes nothing on GitHub.",
       `- If you cannot run git but you have tools that read and change a repository on GitHub, use them on \`${name}\`.`,
     ].join("\n"),
     "When the folder you were in is not that repository, its files stay as they are, whatever they hold. Do not use them for this setup, and do not change them.",

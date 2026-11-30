@@ -116,7 +116,7 @@ describe("describeAgentSetup", () => {
 
   it("takes the repository for the codebase, and not the folder the agent is in", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "**The repository.** The owner chose the GitHub repository `acme/app` for this setup: https://github.test/acme/app. That repository is the codebase. The code is read there and changed there, and the pull request is opened there. The folder you are in is not part of this setup, unless it is a checkout of that repository.",
+      "**The repository.** The owner chose the GitHub repository `acme/app` for this setup: https://github.test/acme/app. Work in that repository and nowhere else: the code is read there and changed there, and the pull request is opened there. The folder you are in is not part of this setup, unless it is a checkout of that repository.",
     );
   });
 
@@ -128,7 +128,13 @@ describe("describeAgentSetup", () => {
 
   it("clones the repository when the agent is somewhere else, where the owner can find the clone", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. Cloning changes nothing on GitHub.",
+      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder.",
+    );
+  });
+
+  it("uses the clone of an earlier time, so that the page can be followed twice", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "If the clone of an earlier time is still there, use it. Cloning changes nothing on GitHub.",
     );
   });
 
@@ -254,10 +260,10 @@ describe("describeAgentSetup", () => {
 
   it("says that the checks change nothing in resend or on github, since a clone is made", () => {
     expect(readStep(describeSetup(), "Rules")).toContain(
-      "- Steps 1 and 2 change nothing in Resend or on GitHub. Finish them before you create anything.",
+      "- Steps 1 and 2 change nothing in Resend or on GitHub. Finish them before you create anything there.",
     );
     expect(readStep(describeSetup(onlyCode, {}), "Rules")).toContain(
-      "- Step 1 changes nothing on GitHub. Finish it before you create anything.",
+      "- Step 1 changes nothing on GitHub. Finish it before you create anything there.",
     );
     expect(readStep(describeSetup(onlyResend), "Rules")).toContain(
       "- Step 1 changes nothing. Finish it before you create anything.",
@@ -520,7 +526,7 @@ describe("describeAgentSetup", () => {
       "4. Report",
     ]);
     expect(readStep(page, "1. Check")).toContain(
-      "That repository is the codebase. The values of step 2 come from there. The folder you are in is not part of this setup, unless it is a checkout of that repository.",
+      "Work in that repository and nowhere else: the values of step 2 come from there. The folder you are in is not part of this setup, unless it is a checkout of that repository.",
     );
     expect(page).not.toContain("**The codebase.**");
     expect(page).not.toContain("pull request");
