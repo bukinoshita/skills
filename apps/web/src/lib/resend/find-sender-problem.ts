@@ -4,7 +4,11 @@ export type ResendDomain = Readonly<{
   capabilities?: Readonly<{ sending?: string }>;
 }>;
 
-const sendingStatuses = ["verified", "partially_verified", "partially_failed"];
+export const sendingStatuses = [
+  "verified",
+  "partially_verified",
+  "partially_failed",
+];
 
 const getDomainName = (from: string): string =>
   from

@@ -1,4 +1,4 @@
-const entities: Readonly<Record<string, string>> = {
+export const emailEntities: Readonly<Record<string, string>> = {
   "&": "&amp;",
   "<": "&lt;",
   ">": "&gt;",
@@ -9,4 +9,7 @@ const entities: Readonly<Record<string, string>> = {
 };
 
 export const escapeEmailText = (text: string): string =>
-  text.replace(/[&<>"'{}]/g, (character) => entities[character] ?? character);
+  text.replace(
+    /[&<>"'{}]/g,
+    (character) => emailEntities[character] ?? character,
+  );

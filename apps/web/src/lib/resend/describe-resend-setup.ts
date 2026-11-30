@@ -1,6 +1,6 @@
 import type { Setup } from "@skills/setup/parse-setup";
 
-const sending = `How an application sends an event to Resend:
+export const eventSending = `How an application sends an event to Resend:
 - With the resend package for Node.js, version 6.11.0 or later: await resend.events.send({ event: "<event>", email: "<the email of the user>" }). It returns { data, error } and does not throw. Older versions cannot send events.
 - With any language: POST https://api.resend.com/events/send with the header "Authorization: Bearer <api key>" and the JSON body { "event": "<event>", "email": "<the email of the user>" }. It answers 202.
 - Resend creates the contact from the email when the automation runs.
@@ -13,8 +13,10 @@ Rules for sending an event:
 const describeTiming = (delay: string | undefined): string =>
   delay ? `${delay} after` : "when";
 
-export const describeResendSetup = ({ resend }: Setup): string => {
-  const automations = resend.flatMap((entity) =>
+export const describeResendAutomations = ({
+  resend,
+}: Setup): readonly string[] =>
+  resend.flatMap((entity) =>
     entity.kind === "automation"
       ? [
           `- The automation "${entity.automation}" sends the email template "${entity.send}" ${describeTiming(entity.delay)} the event "${entity.trigger}" is sent. It stays turned off until the owner turns it on.`,
@@ -22,7 +24,10 @@ export const describeResendSetup = ({ resend }: Setup): string => {
       : [],
   );
 
+export const describeResendSetup = (setup: Setup): string => {
+  const automations = describeResendAutomations(setup);
+
   return automations.length > 0
-    ? `This is already set up in Resend. Do not create or change it:\n${automations.join("\n")}\n\n${sending}`
+    ? `This is already set up in Resend. Do not create or change it:\n${automations.join("\n")}\n\n${eventSending}`
     : "Nothing is set up in Resend.";
 };

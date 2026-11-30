@@ -1,15 +1,12 @@
 "use server";
 
-import type { Setup } from "@skills/setup/parse-setup";
 import { checkAnswers } from "@/lib/check-answers";
 import { getResendAccessToken } from "@/lib/resend/get-resend-access-token";
 import { getResendClient } from "@/lib/resend/get-resend-client";
 import { forgetResendConnection } from "@/lib/resend/resend-connection";
 import { type ResendRun, runResendSetup } from "@/lib/resend/run-resend-setup";
+import { readEmails } from "@/lib/skills/read-emails";
 import { readSetup } from "@/lib/skills/read-setup";
-import { readSkillFile } from "@/lib/skills/read-skill-file";
-
-type Emails = Readonly<Record<string, string>>;
 
 export type ResendCreation = ResendRun;
 
@@ -21,37 +18,6 @@ const unread: ResendCreation = {
 const unreached: ResendCreation = {
   status: "failed",
   error: "resend couldn't be reached. try again.",
-};
-
-const readEmails = async (
-  skill: string,
-  { resend }: Setup,
-): Promise<Emails | undefined> => {
-  const files = [
-    ...new Set(
-      resend.flatMap((entity) =>
-        entity.kind === "template" ? [entity.html] : [],
-      ),
-    ),
-  ];
-  const readings = await Promise.all(
-    files.map((file) => readSkillFile(skill, file)),
-  );
-  const emails = readings.flatMap((reading, index) =>
-    reading?.status === 200 ? [[files[index], reading.body] as const] : [],
-  );
-
-  if (emails.length !== files.length) {
-    console.error("[create-resend-entities] failed to read the emails", {
-      skill,
-      files,
-      statuses: readings.map((reading) => reading?.status),
-    });
-
-    return undefined;
-  }
-
-  return Object.fromEntries(emails);
 };
 
 export const createResendEntities = async (

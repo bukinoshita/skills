@@ -1,0 +1,449 @@
+import type { Question, ResendEntity, Setup } from "@skills/setup/parse-setup";
+import { buildResendAutomation } from "@/lib/resend/build-resend-automation";
+import {
+  describeResendAutomations,
+  eventSending,
+} from "@/lib/resend/describe-resend-setup";
+import { emailEntities } from "@/lib/resend/escape-email-text";
+import { sendingStatuses } from "@/lib/resend/find-sender-problem";
+import type { ResendUrls } from "@/lib/resend/get-resend-urls";
+import { listEmails } from "@/lib/skills/read-emails";
+
+export type AgentEmail = Readonly<{ url: string; sha256: string }>;
+
+type AgentSetup = Readonly<{
+  skill: string;
+  setup: Setup;
+  resend: ResendUrls;
+  setupUrl: string;
+  emails: Readonly<Record<string, AgentEmail>>;
+}>;
+
+type Template = Extract<ResendEntity, { kind: "template" }>;
+
+type Automation = Extract<ResendEntity, { kind: "automation" }>;
+
+type Step = "check" | "values" | "create" | "change" | "pullRequest" | "report";
+
+type Plan = Readonly<{
+  skill: string;
+  questions: readonly Question[];
+  templates: readonly Template[];
+  automations: readonly Automation[];
+  events: readonly string[];
+  emails: readonly AgentEmail[];
+  task: string | undefined;
+  resend: ResendUrls;
+  setupUrl: string;
+  at: (step: Step) => number;
+}>;
+
+const mcpGuide = "https://resend.com/docs/mcp-server";
+
+const titles = {
+  check: "Check before you create anything",
+  values: "Find the values",
+  create: "Create what is missing in Resend",
+  change: "Change the code",
+  pullRequest: "Open a pull request",
+  report: "Report",
+} satisfies Record<Step, string>;
+
+const formats = {
+  text: "One line of text",
+  email: "An email address",
+  url: "A link that starts with `https://`",
+} satisfies Record<Question["type"], string>;
+
+const close = (text: string): string =>
+  /[.?!]$/.test(text) ? text : `${text}.`;
+
+const pick = (items: readonly unknown[], one: string, many: string): string =>
+  items.length === 1 ? one : many;
+
+const join = (items: readonly string[], word = "and"): string =>
+  items.length > 1
+    ? `${items.slice(0, -1).join(", ")} ${word} ${items.at(-1)}`
+    : (items[0] ?? "");
+
+const quote = (value: unknown): string =>
+  ["```json", JSON.stringify(value, null, 2), "```"].join("\n");
+
+const describeQuestion = ({
+  id,
+  label,
+  type,
+  placeholder,
+  hint,
+}: Question): string =>
+  [
+    `- \`{{${id}}}\`: ${close(label.trim())}`,
+    `${formats[type]}${placeholder ? `, such as \`${placeholder}\`` : ""}.`,
+    ...(hint
+      ? [`In the browser, the owner is told: "${close(hint.trim())}"`]
+      : []),
+  ].join(" ");
+
+const describeSenders = ({
+  questions,
+  automations,
+  at,
+}: Plan): readonly string[] =>
+  automations.length > 0
+    ? [
+        [
+          ...automations.map(
+            ({ automation, from }) =>
+              `The automation "${automation}" sends from \`${from}\`.`,
+          ),
+          `The part of ${pick(automations, "its address", "each address")} after the \`@\` must be the exact name of a domain that can send${questions.length > 0 ? ` (step ${at("check")})` : ""}.`,
+          `If ${questions.length > 0 ? "the address this codebase sends from is on another domain" : "it is not"}, stop and tell the owner. The access you have may be for another Resend account than theirs: say so.`,
+        ].join(" "),
+      ]
+    : [];
+
+const describeOutcome = (
+  { templates, events, automations, task }: Plan,
+  setup: Setup,
+): readonly string[] => [
+  "## What this sets up",
+  ...(templates.length + automations.length > 0
+    ? [
+        "In Resend:",
+        [
+          ...templates.map(
+            ({ template }) => `- The email template "${template}", published.`,
+          ),
+          ...events.map((event) => `- The event "${event}".`),
+          ...describeResendAutomations(setup),
+        ].join("\n"),
+      ]
+    : []),
+  ...(task ? ["In the codebase, as a pull request:", `- ${task}`] : []),
+  ...(automations.length > 0
+    ? [
+        `No email is sent while ${pick(automations, "the automation is turned off: it ignores the event", "the automations are turned off: they ignore the event")}.`,
+      ]
+    : []),
+];
+
+const describeRules = ({
+  questions,
+  templates,
+  automations,
+  task,
+  at,
+}: Plan): readonly string[] => [
+  "## Rules",
+  [
+    `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change nothing. Finish them` : `Step ${at("check")} changes nothing. Finish it`} before you create anything. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
+    `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
+    ...(automations.length > 0
+      ? [
+          `- Leave ${pick(automations, "the automation", "the automations")} turned off. Do not send an event or an email, not even to try it.`,
+        ]
+      : []),
+    ...(automations.length === 0 && templates.length > 0
+      ? ["- Do not send an email, not even to try it."]
+      : []),
+    ...(task
+      ? [
+          "- Do not merge the pull request, push to the default branch or deploy.",
+        ]
+      : []),
+    "- Never ask for an API key in the chat. Never print, log or commit one.",
+    "- Report only what a response confirmed.",
+  ].join("\n"),
+];
+
+const describeAccess = (plan: Plan): readonly string[] => {
+  const { questions, automations, resend, setupUrl } = plan;
+  const { host } = new URL(resend.apiUrl);
+
+  return [
+    "**Resend.** Use the access you already have to the Resend account of the owner. Take the first of these that you have:",
+    [
+      "1. The Resend MCP server, if it is connected to you.",
+      "2. The Resend CLI, if `resend` is installed and has an API key.",
+      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
+    ].join("\n"),
+    `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
+    "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
+    `If you cannot list the domains, stop. Tell the owner the exact failure, without the key. Do not sign in for them, and do not create a key. They can connect the Resend MCP server to you (${mcpGuide}), or put an API key with full access in your environment. They can also do the whole setup in the browser, without you: ${setupUrl}`,
+    ...(automations.length > 0
+      ? [
+          `A domain can send when its status is ${join(
+            sendingStatuses.map((status) => `\`${status}\``),
+            "or",
+          )}, and its \`capabilities.sending\` is not \`disabled\`. If no domain in the list can send, stop: the owner has to verify a domain in Resend first. Do not add or verify a domain, and do not change DNS.`,
+        ]
+      : []),
+    ...(questions.length === 0 ? describeSenders(plan) : []),
+  ];
+};
+
+const describeEmails = ({ emails }: Plan): readonly string[] =>
+  emails.length > 0
+    ? [
+        `**The ${pick(emails, "email", "emails")}.** Download ${pick(emails, "it", "each one")} with a plain HTTP request, such as curl. ${pick(emails, "It is the source of the email", "Each one is the source of an email")}, with the values still in braces. You need it byte for byte: a tool that turns a page into text will not do.`,
+        emails
+          .map(({ url, sha256 }) => `- ${url} has the SHA-256 \`${sha256}\`.`)
+          .join("\n"),
+        "If your download has another SHA-256, download it again. If it still differs, stop.",
+      ]
+    : [];
+
+const describeCheck = (plan: Plan): readonly string[] => {
+  const { questions, templates, automations, task, at } = plan;
+
+  return [
+    ...(task
+      ? [
+          `**The codebase.** The task of step ${at("change")} is: ${task} Find the code that it names. If that code is not in this codebase, stop: the owner has to send this to the agent that works on the codebase where it is.`,
+        ]
+      : []),
+    ...(!task && questions.length > 0
+      ? [
+          `**The codebase.** You must be working in the codebase of the owner's product: the values of step ${at("values")} come from it. If you are not, stop: the owner has to send this to the agent that works on that codebase.`,
+        ]
+      : []),
+    ...(templates.length + automations.length > 0 ? describeAccess(plan) : []),
+    ...describeEmails(plan),
+  ];
+};
+
+const describeValues = (plan: Plan): readonly string[] => {
+  const { questions } = plan;
+
+  return [
+    `This setup has ${questions.length} ${pick(questions, "value", "values")}. This page writes ${pick(questions, "it", "each one")} in two braces, such as \`{{${questions[0]?.id}}}\`.`,
+    questions.map(describeQuestion).join("\n"),
+    "Look in the codebase first: the README, the package manifest, the metadata of the site, the emails it already sends, its routes, its example environment file. People read these values in an email: write a name the way the product writes it.",
+    "If you could not find a value, ask the owner for it: all the missing ones in one message. You may suggest a value, but do not use it before they agree. Do not make a value up, and do not go on before they answer.",
+    ...describeSenders(plan),
+  ];
+};
+
+const describeFilling = ({ questions, templates }: Plan): readonly string[] =>
+  questions.length > 0
+    ? [
+        "First fill the values in. Do it with code, not by hand.",
+        [
+          `- Replace each name in two braces with its value, in ${templates.length > 0 ? `${pick(templates, "the email", "the emails")} and in ` : ""}the request bodies of this step.`,
+          ...(templates.length > 0
+            ? [
+                `- In ${pick(templates, "the email", "an email")}, write a value as HTML text: ${join(Object.entries(emailEntities).map(([character, entity]) => `\`${character}\` becomes \`${entity}\``))}. Anywhere else, write it as it is.`,
+                "- Leave what is in three braces, such as `{{{RESEND_UNSUBSCRIBE_URL}}}`: Resend fills it when it sends the email. Make sure that your pattern for two braces does not match inside three.",
+              ]
+            : []),
+        ].join("\n"),
+        "Then create these, in this order. Send one request at a time.",
+      ]
+    : ["Create these, in this order. Send one request at a time."];
+
+const describeTemplate = ({
+  template,
+  subject,
+  html,
+}: Template): readonly string[] => [
+  `### The email template "${template}"`,
+  `Look for it by its alias: \`GET /templates/${encodeURIComponent(template)}\`. If the answer is 404, create it: \`POST /templates\` with this body. Build the body with code, so that the email is encoded as JSON without a mistake.`,
+  quote({
+    name: template,
+    alias: template,
+    subject,
+    html: `<the source of ${html}, with the values filled in>`,
+  }),
+  "Then publish it: `POST /templates/<id>/publish`, with the `id` of the template and no body. Skip this only when it was already there with the status `published`. Publishing sends nothing: it lets an automation use the template.",
+];
+
+const describeEvent = (event: string): readonly string[] => [
+  `### The event "${event}"`,
+  `Look for it: \`GET /events/${encodeURIComponent(event)}\`. If the answer is 404, create it: \`POST /events\` with the body \`${JSON.stringify({ name: event })}\`. An answer of 409 means that it is there already. This only gives the event its name: it sends nothing.`,
+];
+
+const describeAutomation = ({
+  automation,
+  trigger,
+  delay,
+  send,
+  from,
+}: Automation): readonly string[] => [
+  `### The automation "${automation}"`,
+  `Look for it in \`GET /automations?limit=100\`: its \`name\` is exactly \`${automation}\`. If the answer has \`"has_more": true\`, read the next page with \`&after=<the id of the last automation>\`. If it is not there, create it: \`POST /automations\` with this body. The \`id\` of the template in it is the alias of the template: send it as it is.`,
+  quote(
+    buildResendAutomation({
+      name: automation,
+      trigger,
+      delay,
+      template: send,
+      from,
+    }),
+  ),
+];
+
+const describeReading = ({
+  templates,
+  automations,
+  task,
+}: Plan): readonly string[] => {
+  const readings = [
+    ...(templates.length > 0
+      ? [
+          `${pick(templates, "the template has", "each template has")} the status \`published\` in \`GET /templates/<alias>\``,
+        ]
+      : []),
+    ...(automations.length > 0
+      ? [
+          `${pick(automations, "the automation has", "each automation has")} the status \`disabled\` in \`GET /automations/<id>\``,
+        ]
+      : []),
+  ];
+
+  return [
+    `Then read back what you created: ${join(readings)}.`,
+    `If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it the same way, and say in your report whether it differs from what you would have created. The owner has to look at what differs${automations.length > 0 ? ` before they turn ${pick(automations, "the automation", "the automations")} on` : ""}.`,
+    ...(automations.length > 0
+      ? [
+          `If an automation was already there and is turned on, leave it on and say so first in your report${task ? " and in the description of the pull request: the emails start when the change is merged" : ""}.`,
+        ]
+      : []),
+    "If Resend refuses a request, stop and report what it answered. After a 429, wait for the time in its `retry-after` header, or a second, and send the request again.",
+  ];
+};
+
+const describeCreate = (plan: Plan): readonly string[] => [
+  ...describeFilling(plan),
+  ...plan.templates.flatMap(describeTemplate),
+  ...plan.events.flatMap(describeEvent),
+  ...plan.automations.flatMap(describeAutomation),
+  ...describeReading(plan),
+];
+
+const describeChange = ({ task, automations }: Plan): readonly string[] => [
+  ...(task ? [`The task: ${task}`] : []),
+  ...(automations.length > 0 ? [eventSending] : []),
+  "Rules for the change:",
+  [
+    "- If the change is already there, change nothing and say so.",
+    "- Follow the conventions of the code around the change, and the instructions this project has for agents.",
+    "- Change as little as possible. No refactors, no formatting changes, no new dependency when the project can already do the job.",
+    "- If the change needs a new environment variable and the project documents its variables, such as in `.env.example`, add it there.",
+    `- Run the checks of the project that cover the change.${automations.length > 0 ? " Make sure first that they do not reach Resend: where a test runs the changed code, replace the network in it, with the tools the tests already use." : ""}`,
+  ].join("\n"),
+];
+
+const describePullRequest = ({ skill }: Plan): readonly string[] => [
+  `Follow the rules you already have for branches, commits and pull requests. If you have none, commit the change to a new branch named \`skills/${skill}\` and open a pull request to the default branch.`,
+  [
+    "- If a pull request for this task is already open, do not open another one.",
+    "- Title: short, written the way the recent commits of the repository are written.",
+    "- Description: what changed and in which file, what the reviewer has to set before it works, and how to try it. A few short lines.",
+    "- If you cannot open a pull request, leave the change on the branch, and give the title and the description in your report.",
+  ].join("\n"),
+];
+
+const listWhatIsLeft = ({ automations, task }: Plan): readonly string[] => [
+  ...(task ? ["Merge the pull request."] : []),
+  ...(automations.length > 0
+    ? [
+        `Turn ${pick(automations, "the automation", "the automations")} on in Resend.`,
+      ]
+    : []),
+  ...(task && automations.length > 0
+    ? ["Try it once, to check that the email arrives."]
+    : []),
+];
+
+const describeReport = (plan: Plan): readonly string[] => {
+  const { questions, templates, automations, task, resend, at } = plan;
+  const left = listWhatIsLeft(plan);
+  const links = [
+    ...(templates.length > 0
+      ? [`each template as \`${resend.url}/templates/<id>\``]
+      : []),
+    ...(automations.length > 0
+      ? [`each automation as \`${resend.url}/automations/<id>/editor\``]
+      : []),
+  ];
+
+  return [
+    "Tell the owner, briefly:",
+    [
+      ...(questions.length > 0 ? ["- The values you used."] : []),
+      ...(links.length > 0
+        ? [
+            "- The access to Resend you used: the MCP server, the CLI, or the name of the variable and where you found it. Never the key.",
+            `- What is in Resend now. For each thing of step ${at("create")}: created, already there, or not done and why. Link ${join(links)}.`,
+          ]
+        : []),
+      ...(task ? ["- The pull request: its link, or why there is none."] : []),
+      ...(left.length > 0
+        ? [
+            "- What is left for them to do, in this order:",
+            ...left.map((step, index) => `  ${index + 1}. ${step}`),
+          ]
+        : []),
+    ].join("\n"),
+    "If you stopped before the end, tell them this instead: what stopped you, in the words of the failure when there is one, and never with the key; what you had already created or changed, if anything; and what they have to do. It is safe to follow this page again afterwards.",
+  ];
+};
+
+const describers = {
+  check: describeCheck,
+  values: describeValues,
+  create: describeCreate,
+  change: describeChange,
+  pullRequest: describePullRequest,
+  report: describeReport,
+} satisfies Record<Step, (plan: Plan) => readonly string[]>;
+
+export const describeAgentSetup = ({
+  skill,
+  setup,
+  resend,
+  setupUrl,
+  emails,
+}: AgentSetup): string => {
+  const templates = setup.resend.filter((entity) => entity.kind === "template");
+  const automations = setup.resend.filter(
+    (entity) => entity.kind === "automation",
+  );
+  const files = listEmails(setup);
+  const steps: readonly Step[] = [
+    "check",
+    ...(setup.questions.length > 0 ? (["values"] as const) : []),
+    ...(setup.resend.length > 0 ? (["create"] as const) : []),
+    ...(setup.pr ? (["change", "pullRequest"] as const) : []),
+    "report",
+  ];
+  const plan: Plan = {
+    skill,
+    questions: setup.questions,
+    templates,
+    automations,
+    events: [...new Set(automations.map(({ trigger }) => trigger))],
+    emails: files.flatMap((file) =>
+      Object.hasOwn(emails, file) ? [emails[file]] : [],
+    ),
+    task: setup.pr ? close(setup.pr.trim()) : undefined,
+    resend,
+    setupUrl,
+    at: (step) => steps.indexOf(step) + 1,
+  };
+
+  if (plan.emails.length !== files.length) {
+    throw new Error("an email of the setup was not read");
+  }
+
+  return `${[
+    `# Set up ${skill}`,
+    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. Do the steps in order, in the codebase of that product.`,
+    ...describeOutcome(plan, setup),
+    ...describeRules(plan),
+    ...steps.flatMap((step) => [
+      `## ${plan.at(step)}. ${titles[step]}`,
+      ...describers[step](plan),
+    ]),
+  ].join("\n\n")}\n`;
+};
