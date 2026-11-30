@@ -1,9 +1,10 @@
 "use server";
 
 import { parseSetup, type Setup } from "@skills/setup/parse-setup";
+import { type Connections, getConnections } from "./get-connections";
 
 export type SetupLoad =
-  | Readonly<{ status: "loaded"; setup: Setup }>
+  | Readonly<{ status: "loaded"; setup: Setup; connections: Connections }>
   | Readonly<{ status: "failed"; error: string }>;
 
 type Reading = Readonly<{ status: number; body: string }>;
@@ -48,7 +49,10 @@ export const loadSetup = async (skill: string): Promise<SetupLoad> => {
     return unavailable;
   }
 
-  const reading = await read(skill);
+  const [reading, connections] = await Promise.all([
+    read(skill),
+    getConnections(),
+  ]);
 
   if (!reading) {
     return unread;
@@ -70,7 +74,7 @@ export const loadSetup = async (skill: string): Promise<SetupLoad> => {
   }
 
   try {
-    return { status: "loaded", setup: parseSetup(reading.body) };
+    return { status: "loaded", setup: parseSetup(reading.body), connections };
   } catch (error) {
     console.error("[load-setup] invalid setup", {
       skill,

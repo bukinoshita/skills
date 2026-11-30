@@ -1,6 +1,7 @@
 "use client";
 
 import { type FormEvent, useActionState, useId, useState } from "react";
+import type { Connections } from "./get-connections";
 import type { SetupLoad } from "./load-setup";
 import styles from "./setup.module.css";
 import { SetupWizard } from "./setup-wizard";
@@ -8,6 +9,7 @@ import { SetupWizard } from "./setup-wizard";
 type OneClickSetupProps = {
   readonly skill: string;
   readonly loadSetupAction: () => Promise<SetupLoad>;
+  readonly getConnectionsAction: () => Promise<Connections>;
 };
 
 const failedRequest = (error: unknown): SetupLoad => {
@@ -21,6 +23,7 @@ const failedRequest = (error: unknown): SetupLoad => {
 export const OneClickSetup = ({
   skill,
   loadSetupAction,
+  getConnectionsAction,
 }: OneClickSetupProps) => {
   const failureId = useId();
   const [load, read, isReading] = useActionState<SetupLoad | undefined>(
@@ -30,8 +33,8 @@ export const OneClickSetup = ({
   const [closedLoad, setClosedLoad] = useState<SetupLoad>();
   const failure =
     !isReading && load?.status === "failed" ? load.error : undefined;
-  const setup =
-    load?.status === "loaded" && load !== closedLoad ? load.setup : undefined;
+  const loaded =
+    load?.status === "loaded" && load !== closedLoad ? load : undefined;
 
   const ignoreWhileReading = (event: FormEvent<HTMLFormElement>) => {
     if (isReading) {
@@ -62,10 +65,12 @@ export const OneClickSetup = ({
         ) : null}
       </form>
 
-      {setup ? (
+      {loaded ? (
         <SetupWizard
           skill={skill}
-          setup={setup}
+          setup={loaded.setup}
+          connections={loaded.connections}
+          getConnectionsAction={getConnectionsAction}
           onClose={() => setClosedLoad(load)}
         />
       ) : null}
