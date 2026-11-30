@@ -16,10 +16,11 @@ type ConnectStepProps = {
   readonly needs: Readonly<Record<Provider, boolean>>;
   readonly connections: Connections;
   readonly repository: string | undefined;
+  readonly nextLabel: string;
   readonly getConnectionsAction: () => Promise<Connections>;
   readonly onConnections: (connections: Connections) => void;
   readonly onRepository: (repository: string) => void;
-  readonly onNext: () => void;
+  readonly onNext: (repository: string | undefined) => void;
 };
 
 type ConnectButtonProps = {
@@ -66,6 +67,7 @@ export const ConnectStep = ({
   needs,
   connections,
   repository,
+  nextLabel,
   getConnectionsAction,
   onConnections,
   onRepository,
@@ -166,7 +168,7 @@ export const ConnectStep = ({
       onRepository(chosen);
     }
 
-    onNext();
+    onNext(needs.github ? chosen : undefined);
   };
 
   return (
@@ -281,7 +283,7 @@ export const ConnectStep = ({
 
       <footer className={styles.footer}>
         <button type="submit" className={styles.button}>
-          next
+          {nextLabel}
         </button>
       </footer>
     </form>

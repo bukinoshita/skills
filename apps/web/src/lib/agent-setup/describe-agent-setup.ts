@@ -9,8 +9,11 @@ import { emailEntities } from "@/lib/resend/escape-email-text";
 import { sendingStatuses } from "@/lib/resend/find-sender-problem";
 import type { ResendUrls } from "@/lib/resend/get-resend-urls";
 import { listEmails } from "@/lib/skills/read-emails";
+import { needsRepository } from "./needs-repository";
 
 export type AgentEmail = Readonly<{ url: string; sha256: string }>;
+
+export type AgentRepository = Readonly<{ name: string; url: string }>;
 
 type AgentSetup = Readonly<{
   skill: string;
@@ -18,6 +21,7 @@ type AgentSetup = Readonly<{
   resend: ResendUrls;
   setupUrl: string;
   emails: Readonly<Record<string, AgentEmail>>;
+  repository?: AgentRepository;
 }>;
 
 type Template = Extract<ResendEntity, { kind: "template" }>;
@@ -34,6 +38,7 @@ type Plan = Readonly<{
   events: readonly string[];
   emails: readonly AgentEmail[];
   task: string | undefined;
+  repository: AgentRepository | undefined;
   resend: ResendUrls;
   setupUrl: string;
   at: (step: Step) => number;
@@ -104,7 +109,7 @@ const describeSenders = ({
     : [];
 
 const describeOutcome = (
-  { templates, events, automations, task }: Plan,
+  { templates, events, automations, task, repository }: Plan,
   setup: Setup,
 ): readonly string[] => [
   "## What this sets up",
@@ -120,7 +125,12 @@ const describeOutcome = (
         ].join("\n"),
       ]
     : []),
-  ...(task ? ["In the codebase, as a pull request:", `- ${task}`] : []),
+  ...(task && repository
+    ? [
+        `In the GitHub repository \`${repository.name}\`, as a pull request:`,
+        `- ${task}`,
+      ]
+    : []),
   ...(automations.length > 0
     ? [
         `No email is sent while ${pick(automations, "the automation is turned off: it ignores the event", "the automations are turned off: they ignore the event")}.`,
@@ -158,7 +168,7 @@ const describeRules = ({
 ];
 
 const describeAccess = (plan: Plan): readonly string[] => {
-  const { questions, automations, resend, setupUrl } = plan;
+  const { questions, automations, repository, resend, setupUrl } = plan;
   const { host } = new URL(resend.apiUrl);
 
   return [
@@ -166,7 +176,7 @@ const describeAccess = (plan: Plan): readonly string[] => {
     [
       "1. The Resend MCP server, if it is connected to you.",
       "2. The Resend CLI, if `resend` is installed and has an API key.",
-      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
+      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of ${repository ? "your checkout of the repository" : "the project"}, such as \`.env.local\`. Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
     ].join("\n"),
     `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
     "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
@@ -194,31 +204,56 @@ const describeEmails = ({ emails }: Plan): readonly string[] =>
       ]
     : [];
 
-const describeCheck = (plan: Plan): readonly string[] => {
-  const { questions, templates, automations, task, at } = plan;
+const describeRepository = ({
+  repository,
+  task,
+  setupUrl,
+  at,
+}: Plan): readonly string[] => {
+  if (!repository) {
+    return [];
+  }
+
+  const { name, url } = repository;
 
   return [
-    ...(task
-      ? [
-          `**The codebase.** The task of step ${at("change")} is: ${task}`,
-          "You must be working in the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty folder or the code of the tool that serves this page is not that app, even when the owner sent you there. If you are not in that codebase, stop: the owner has to send this to the agent that works on it. If you cannot tell, ask the owner, and do not go on before they answer.",
-          `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to send this to the agent that works on the codebase where it is. If the task says to build it, go on: step ${at("change")} builds it.`,
-          ...(automations.length > 0
-            ? [
-                `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,
-              ]
-            : []),
-        ]
-      : []),
-    ...(!task && questions.length > 0
-      ? [
-          `**The codebase.** You must be working in the codebase of the owner's product: the values of step ${at("values")} come from it. If you are not, stop: the owner has to send this to the agent that works on that codebase.`,
-        ]
-      : []),
-    ...(templates.length + automations.length > 0 ? describeAccess(plan) : []),
-    ...describeEmails(plan),
+    `**The repository.** The owner chose the GitHub repository \`${name}\` for this setup: ${url}. That repository is the codebase. ${task ? "The code is read there and changed there, and the pull request is opened there" : `The values of step ${at("values")} come from there`}. The folder you are in is not part of this setup, unless it is a checkout of that repository.`,
+    "Get to the repository with the access to GitHub that you already have:",
+    [
+      `- If you are in a checkout of it, work there. You are in one when a remote of the git repository you are in is \`${name}\` on GitHub.`,
+      "- If you are not, clone it into a new folder that is not inside another project, and work in the clone. Cloning changes nothing on GitHub. Leave the files of the folder you were in as they are: do not read them for this setup, and do not change them.",
+      `- If you cannot run git but you have tools that read and change a repository on GitHub, use them on \`${name}\`.`,
+    ].join("\n"),
+    `If you cannot read the repository, stop. Tell the owner the exact failure. Do not sign in for them, and do not work in another codebase instead. They can give you access to GitHub, or open you in a checkout of the repository. They can also do the whole setup in the browser, without you: ${setupUrl}`,
   ];
 };
+
+const describeCodebase = ({
+  task,
+  automations,
+  at,
+}: Plan): readonly string[] =>
+  task
+    ? [
+        `**The codebase.** The task of step ${at("change")} is: ${task}`,
+        "The repository must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app, and send you the prompt again. If you cannot tell, ask the owner, and do not go on before they answer.",
+        `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is, and send you the prompt again. If the task says to build it, go on: step ${at("change")} builds it.`,
+        ...(automations.length > 0
+          ? [
+              `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,
+            ]
+          : []),
+      ]
+    : [];
+
+const describeCheck = (plan: Plan): readonly string[] => [
+  ...describeRepository(plan),
+  ...describeCodebase(plan),
+  ...(plan.templates.length + plan.automations.length > 0
+    ? describeAccess(plan)
+    : []),
+  ...describeEmails(plan),
+];
 
 const describeValues = (plan: Plan): readonly string[] => {
   const { questions } = plan;
@@ -348,7 +383,7 @@ const describePullRequest = ({ skill }: Plan): readonly string[] => [
     "- If a pull request for this task is already open, do not open another one.",
     "- Title: short, written the way the recent commits of the repository are written.",
     "- Description: what changed and in which file, what the reviewer has to set before it works, and how to try it. If you built something that was not there, say that first. A few short lines.",
-    "- If you cannot open a pull request, leave the change on the branch, and give the title and the description in your report.",
+    "- If you cannot open a pull request, leave the change on the branch, pushed when you can, and give the title and the description in your report.",
   ].join("\n"),
 ];
 
@@ -365,7 +400,8 @@ const listWhatIsLeft = ({ automations, task }: Plan): readonly string[] => [
 ];
 
 const describeReport = (plan: Plan): readonly string[] => {
-  const { questions, templates, automations, task, resend, at } = plan;
+  const { questions, templates, automations, task, repository, resend, at } =
+    plan;
   const left = listWhatIsLeft(plan);
   const links = [
     ...(templates.length > 0
@@ -380,6 +416,11 @@ const describeReport = (plan: Plan): readonly string[] => {
     "Tell the owner, briefly:",
     [
       ...(questions.length > 0 ? ["- The values you used."] : []),
+      ...(repository
+        ? [
+            `- Where you worked on \`${repository.name}\`: the checkout you were in, or a new clone and its folder.`,
+          ]
+        : []),
       ...(links.length > 0
         ? [
             "- The access to Resend you used: the MCP server, the CLI, or the name of the variable and where you found it. Never the key.",
@@ -417,6 +458,7 @@ export const describeAgentSetup = ({
   resend,
   setupUrl,
   emails,
+  repository,
 }: AgentSetup): string => {
   const templates = setup.resend.filter((entity) => entity.kind === "template");
   const automations = setup.resend.filter(
@@ -440,6 +482,7 @@ export const describeAgentSetup = ({
       Object.hasOwn(emails, file) ? [emails[file]] : [],
     ),
     task: setup.pr ? close(setup.pr.trim()) : undefined,
+    repository: needsRepository(setup) ? repository : undefined,
     resend,
     setupUrl,
     at: (step) => steps.indexOf(step) + 1,
@@ -449,9 +492,13 @@ export const describeAgentSetup = ({
     throw new Error("an email of the setup was not read");
   }
 
+  if (needsRepository(setup) && !plan.repository) {
+    throw new Error("the repository of the setup was not given");
+  }
+
   return `${[
     `# Set up ${skill}`,
-    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. Do the steps in order, in the codebase of that product.`,
+    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. ${plan.repository ? `The code of that product is in the GitHub repository \`${plan.repository.name}\`. ` : ""}Do the steps in order.`,
     ...describeOutcome(plan, setup),
     ...describeRules(plan),
     ...steps.flatMap((step) => [

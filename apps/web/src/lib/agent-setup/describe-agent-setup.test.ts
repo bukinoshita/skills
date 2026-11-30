@@ -1,6 +1,10 @@
 import { describe, expect, it } from "bun:test";
 import { parseSetup } from "@skills/setup/parse-setup";
-import { type AgentEmail, describeAgentSetup } from "./describe-agent-setup";
+import {
+  type AgentEmail,
+  type AgentRepository,
+  describeAgentSetup,
+} from "./describe-agent-setup";
 
 const template = "{ template: welcome, subject: hello, html: welcome.html }";
 
@@ -31,6 +35,15 @@ const onlyCode = parseSetup("pr: fix the readme.");
 
 const onlyResend = parseSetup(`resend:\n  - ${template}`);
 
+const onlyValues = parseSetup(`
+questions:
+  - { id: product_name, label: product name, type: text }
+resend:
+  - template: welcome
+    subject: Welcome to {{product_name}}
+    html: welcome.html
+`);
+
 const noValues = parseSetup(
   `resend:\n  - ${template}\n  - { automation: welcome, trigger: user.signed_up, send: welcome, from: hi@acme.com }`,
 );
@@ -42,14 +55,19 @@ const emails: Readonly<Record<string, AgentEmail>> = {
   },
 };
 
+const connected: AgentRepository = {
+  name: "acme/app",
+  url: "https://github.test/acme/app",
+};
+
+const site = {
+  skill: "welcome-emails",
+  resend: { url: "https://resend.test", apiUrl: "https://api.resend.test" },
+  setupUrl: "https://skills.test/",
+};
+
 const describeSetup = (setup = welcome, read = emails): string =>
-  describeAgentSetup({
-    skill: "welcome-emails",
-    setup,
-    resend: { url: "https://resend.test", apiUrl: "https://api.resend.test" },
-    setupUrl: "https://skills.test/",
-    emails: read,
-  });
+  describeAgentSetup({ ...site, setup, emails: read, repository: connected });
 
 const listSteps = (page: string): readonly string[] =>
   [...page.matchAll(/^## (\d+\. .+)$/gm)].map(([, title]) => title);
@@ -85,25 +103,75 @@ describe("describeAgentSetup", () => {
     ]);
   });
 
+  it("names the repository that the owner connected, before the steps", () => {
+    const page = describeSetup();
+
+    expect(page).toContain(
+      "The code of that product is in the GitHub repository `acme/app`. Do the steps in order.",
+    );
+    expect(readStep(page, "What this sets up")).toContain(
+      "In the GitHub repository `acme/app`, as a pull request:",
+    );
+  });
+
+  it("takes the repository for the codebase, and not the folder the agent is in", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "**The repository.** The owner chose the GitHub repository `acme/app` for this setup: https://github.test/acme/app. That repository is the codebase. The code is read there and changed there, and the pull request is opened there. The folder you are in is not part of this setup, unless it is a checkout of that repository.",
+    );
+  });
+
+  it("works in the checkout when the agent is already in the repository", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "- If you are in a checkout of it, work there. You are in one when a remote of the git repository you are in is `acme/app` on GitHub.",
+    );
+  });
+
+  it("clones the repository when the agent is somewhere else, and leaves that folder alone", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "- If you are not, clone it into a new folder that is not inside another project, and work in the clone. Cloning changes nothing on GitHub. Leave the files of the folder you were in as they are: do not read them for this setup, and do not change them.",
+    );
+  });
+
+  it("lets an agent without git use its tools for github", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "- If you cannot run git but you have tools that read and change a repository on GitHub, use them on `acme/app`.",
+    );
+  });
+
+  it("stops when the repository cannot be read, without working somewhere else", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "If you cannot read the repository, stop. Tell the owner the exact failure. Do not sign in for them, and do not work in another codebase instead. They can give you access to GitHub, or open you in a checkout of the repository. They can also do the whole setup in the browser, without you: https://skills.test/",
+    );
+  });
+
+  it("refuses to describe a setup that needs a repository without one", () => {
+    expect(() =>
+      describeAgentSetup({ ...site, setup: welcome, emails }),
+    ).toThrow("the repository of the setup was not given");
+    expect(() =>
+      describeAgentSetup({ ...site, setup: onlyValues, emails }),
+    ).toThrow("the repository of the setup was not given");
+  });
+
   it("gives the task before anything is created", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
       `**The codebase.** The task of step 4 is: ${task}`,
     );
   });
 
-  it("changes and builds only in the codebase of the app of the task", () => {
+  it("changes and builds only in the repository, when it is the app of the task", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "You must be working in the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build.",
+      "The repository must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build.",
     );
   });
 
-  it("stops in a codebase that is not that app, even when the owner sent the agent there", () => {
+  it("stops in a repository that is not that app, even though the owner chose it", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "A library, a command line tool, documentation, an empty folder or the code of the tool that serves this page is not that app, even when the owner sent you there. If you are not in that codebase, stop: the owner has to send this to the agent that works on it.",
+      "A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app, and send you the prompt again.",
     );
   });
 
-  it("asks the owner when it cannot tell which codebase it is in", () => {
+  it("asks the owner when it cannot tell what the repository is", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
       "If you cannot tell, ask the owner, and do not go on before they answer.",
     );
@@ -123,7 +191,7 @@ describe("describeAgentSetup", () => {
 
   it("stops when the code is missing and the task does not say to build it", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "If the code is not there and the task does not say to build it, stop: the owner has to send this to the agent that works on the codebase where it is.",
+      "If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is, and send you the prompt again.",
     );
   });
 
@@ -160,6 +228,15 @@ describe("describeAgentSetup", () => {
   it("keeps the key out of the chat", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
       "Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key",
+    );
+  });
+
+  it("looks for the key in the checkout of the repository, not in the folder around the agent", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "Look for `RESEND_API_KEY` in your environment, then in the local env file of your checkout of the repository, such as `.env.local`.",
+    );
+    expect(readStep(describeSetup(noValues), "1. Check")).toContain(
+      "Look for `RESEND_API_KEY` in your environment, then in the local env file of the project, such as `.env.local`.",
     );
   });
 
@@ -326,9 +403,21 @@ describe("describeAgentSetup", () => {
     );
   });
 
+  it("leaves the change on a pushed branch when no pull request can be opened", () => {
+    expect(readStep(describeSetup(), "5. Open a pull request")).toContain(
+      "- If you cannot open a pull request, leave the change on the branch, pushed when you can, and give the title and the description in your report.",
+    );
+  });
+
   it("reports what was built and what the owner has to set", () => {
     expect(readStep(describeSetup(), "6. Report")).toContain(
       "- The pull request: its link, or why there is none. Say what it built that was not there, and what has to be set where the app runs before it works.",
+    );
+  });
+
+  it("reports where it worked, so that the owner can find a new clone", () => {
+    expect(readStep(describeSetup(), "6. Report")).toContain(
+      "- Where you worked on `acme/app`: the checkout you were in, or a new clone and its folder.",
     );
   });
 
@@ -384,6 +473,32 @@ describe("describeAgentSetup", () => {
     ]);
     expect(page).toContain("- Do not send an email, not even to try it.");
     expect(page).not.toContain("pull request");
-    expect(page).not.toContain("codebase of the owner");
+  });
+
+  it("names no repository for a setup that only creates in resend", () => {
+    const page = describeSetup(onlyResend);
+
+    expect(page).toContain("This page calls them the owner. Do the steps");
+    expect(page).not.toContain("repository");
+    expect(page).not.toContain("GitHub");
+    expect(describeAgentSetup({ ...site, setup: onlyResend, emails })).toBe(
+      page,
+    );
+  });
+
+  it("takes the values from the repository for a setup that opens no pull request", () => {
+    const page = describeSetup(onlyValues);
+
+    expect(listSteps(page)).toEqual([
+      "1. Check before you create anything",
+      "2. Find the values",
+      "3. Create what is missing in Resend",
+      "4. Report",
+    ]);
+    expect(readStep(page, "1. Check")).toContain(
+      "That repository is the codebase. The values of step 2 come from there. The folder you are in is not part of this setup, unless it is a checkout of that repository.",
+    );
+    expect(page).not.toContain("**The codebase.**");
+    expect(page).not.toContain("pull request");
   });
 });
