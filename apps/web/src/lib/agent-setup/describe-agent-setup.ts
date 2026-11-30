@@ -6,13 +6,16 @@ import {
 } from "@/lib/resend/describe-resend-setup";
 import { emailEntities } from "@/lib/resend/escape-email-text";
 import type { ResendUrls } from "@/lib/resend/get-resend-urls";
+import { listEmails } from "@/lib/skills/read-emails";
+
+export type AgentEmail = Readonly<{ url: string; sha256: string }>;
 
 type AgentSetup = Readonly<{
   skill: string;
   setup: Setup;
   resend: ResendUrls;
   setupUrl: string;
-  getFileUrl: (file: string) => string;
+  emails: Readonly<Record<string, AgentEmail>>;
 }>;
 
 type Template = Extract<ResendEntity, { kind: "template" }>;
@@ -27,10 +30,10 @@ type Plan = Readonly<{
   templates: readonly Template[];
   automations: readonly Automation[];
   events: readonly string[];
+  emails: readonly AgentEmail[];
   task: string | undefined;
   resend: ResendUrls;
   setupUrl: string;
-  getFileUrl: (file: string) => string;
   at: (step: Step) => number;
 }>;
 
@@ -54,9 +57,6 @@ const formats = {
 const close = (text: string): string =>
   /[.?!]$/.test(text) ? text : `${text}.`;
 
-const capitalize = (text: string): string =>
-  `${text.charAt(0).toUpperCase()}${text.slice(1)}`;
-
 const pick = (items: readonly unknown[], one: string, many: string): string =>
   items.length === 1 ? one : many;
 
@@ -78,10 +78,14 @@ const describeQuestion = ({
   [
     `- \`{{${id}}}\`: ${close(label.trim())}`,
     `${formats[type]}${placeholder ? `, such as \`${placeholder}\`` : ""}.`,
-    ...(hint ? [capitalize(close(hint.trim()))] : []),
+    ...(hint ? [`The owner is told: "${close(hint.trim())}"`] : []),
   ].join(" ");
 
-const describeSenders = ({ automations, at }: Plan): readonly string[] =>
+const describeSenders = ({
+  questions,
+  automations,
+  at,
+}: Plan): readonly string[] =>
   automations.length > 0
     ? [
         [
@@ -89,8 +93,8 @@ const describeSenders = ({ automations, at }: Plan): readonly string[] =>
             ({ automation, from }) =>
               `The automation "${automation}" sends from \`${from}\`.`,
           ),
-          `The part of the address after the \`@\` must be the exact name of a domain in the list of step ${at("check")}, and that domain must be able to send: its status is \`verified\`, \`partially_verified\` or \`partially_failed\`, and its \`capabilities.sending\` is not \`disabled\`.`,
-          "If no domain can send, stop: the owner has to verify a domain in Resend first. Do not add a domain, and do not change DNS.",
+          `The part of ${pick(automations, "its address", "each address")} after the \`@\` must be the exact name of a domain that can send${questions.length > 0 ? ` (step ${at("check")})` : ""}.`,
+          `If ${questions.length > 0 ? "the address this codebase sends from is on another domain" : "it is not"}, stop and tell the owner. The access you have may be for another Resend account than theirs: say so.`,
         ].join(" "),
       ]
     : [];
@@ -115,7 +119,7 @@ const describeOutcome = (
   ...(task ? ["In the codebase, as a pull request:", `- ${task}`] : []),
   ...(automations.length > 0
     ? [
-        `Nothing is sent while ${pick(automations, "the automation is", "the automations are")} turned off.`,
+        `No email is sent while ${pick(automations, "the automation is turned off: it ignores the event", "the automations are turned off: they ignore the event")}.`,
       ]
     : []),
 ];
@@ -129,8 +133,8 @@ const describeRules = ({
 }: Plan): readonly string[] => [
   "## Rules",
   [
-    `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change nothing. Finish them` : `Step ${at("check")} changes nothing. Finish it`} before you create anything. If a check fails, stop and tell the owner what failed. Do not work around it.`,
-    "- Create only what this page lists. Look for each thing before you create it, and do not change or delete what is already there.",
+    `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change nothing. Finish them` : `Step ${at("check")} changes nothing. Finish it`} before you create anything. If a check fails, stop there: do not go on to a later step, and do not work around it.`,
+    `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
     ...(automations.length > 0
       ? [
           `- Leave ${pick(automations, "the automation", "the automations")} turned off. Do not send an event or an email, not even to try it.`,
@@ -149,58 +153,56 @@ const describeRules = ({
   ].join("\n"),
 ];
 
-const describeAccess = ({
-  questions,
-  automations,
-  resend,
-  setupUrl,
-  at,
-}: Plan): readonly string[] => [
-  "**Resend.** Use the access you already have. Take the first of these that works:",
-  [
-    "1. The Resend MCP server, if it is connected to you.",
-    "2. The Resend CLI, if `resend` is installed and has an API key.",
-    `3. The Resend API at \`${resend.apiUrl}\`. Read the API key from \`RESEND_API_KEY\` in your environment, or from the variable this project uses for Resend. Send the headers \`Authorization: Bearer <key>\` and \`User-Agent\` with every request.`,
-  ].join("\n"),
-  "This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values.",
-  `To check your access, list the domains: \`GET /domains\`. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with \`restricted_api_key\`.${automations.length > 0 && questions.length > 0 ? ` Keep the list for step ${at("values")}.` : ""}`,
-  `If you cannot list the domains, stop and tell the owner the exact failure, without the key. Do not sign in for them, and do not create a key. They can connect the Resend MCP server to you (${mcpGuide}), or put an API key with full access in your environment. They can also do this setup in the browser: ${setupUrl}`,
-];
-
-const describeNetwork = (
-  { resend, setupUrl }: Plan,
-  emails: readonly string[],
-): readonly string[] => {
-  const hosts = [
-    ...new Set([...emails, resend.apiUrl].map((url) => new URL(url).host)),
-  ].filter((host) => host !== new URL(setupUrl).host);
-
-  return hosts.length > 0
-    ? [
-        `**The network.** If your network asks for an approval for each host, ask for ${pick(hosts, "this one", "these at once")}: ${join(hosts.map((host) => `\`${host}\``))}.`,
-      ]
-    : [];
-};
-
-const describeCheck = (plan: Plan): readonly string[] => {
-  const { questions, templates, automations, task, getFileUrl } = plan;
-  const emails = [...new Set(templates.map(({ html }) => getFileUrl(html)))];
-  const hasResend = templates.length + automations.length > 0;
+const describeAccess = (plan: Plan): readonly string[] => {
+  const { questions, automations, resend, setupUrl } = plan;
+  const { host } = new URL(resend.apiUrl);
 
   return [
-    ...(task || questions.length > 0
+    "**Resend.** Use the access you already have. Take the first of these that you have:",
+    [
+      "1. The Resend MCP server, if it is connected to you.",
+      "2. The Resend CLI, if `resend` is installed and has an API key.",
+      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Load the key with a command that does not show it. Do not open that file and do not print the key: it would end up in the chat.`,
+    ].join("\n"),
+    `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
+    "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
+    `If you cannot list the domains, stop. Tell the owner the exact failure, without the key. Do not sign in for them, and do not create a key. They can connect the Resend MCP server to you (${mcpGuide}), or put an API key with full access in your environment. They can also do the whole setup in the browser, without you: ${setupUrl}`,
+    ...(automations.length > 0
       ? [
-          "**The codebase.** You must be working in the codebase of the owner's product. If you are not, stop: the owner has to send this to the agent that works on that codebase.",
+          "A domain can send when its status is `verified`, `partially_verified` or `partially_failed`, and its `capabilities.sending` is not `disabled`. If no domain in the list can send, stop: the owner has to verify a domain in Resend first. Do not add or verify a domain, and do not change DNS.",
         ]
       : []),
-    ...(hasResend ? describeAccess(plan) : []),
     ...(questions.length === 0 ? describeSenders(plan) : []),
-    ...(emails.length > 0
+  ];
+};
+
+const describeEmails = ({ emails }: Plan): readonly string[] =>
+  emails.length > 0
+    ? [
+        `**The ${pick(emails, "email", "emails")}.** Download ${pick(emails, "it", "each one")} with a plain HTTP request, such as curl. It is the source of the email, with the values still in braces. You need it byte for byte: a tool that turns a page into text will not do.`,
+        emails
+          .map(({ url, sha256 }) => `- ${url} has the SHA-256 \`${sha256}\`.`)
+          .join("\n"),
+        "If your download has another SHA-256, download it again. If it still differs, stop.",
+      ]
+    : [];
+
+const describeCheck = (plan: Plan): readonly string[] => {
+  const { questions, templates, automations, task, at } = plan;
+
+  return [
+    ...(task
       ? [
-          `**The ${pick(emails, "email", "emails")}.** Download ${join(emails)} with a plain HTTP request, such as curl. You need the source, byte for byte. A tool that turns a page into text will not do.`,
+          `**The codebase.** You must be working in the codebase of the owner's product. Find the code that the task of step ${at("change")} names. If it is not here, stop: the owner has to send this to the agent that works on that codebase.`,
         ]
       : []),
-    ...(hasResend ? describeNetwork(plan, emails) : []),
+    ...(!task && questions.length > 0
+      ? [
+          `**The codebase.** You must be working in the codebase of the owner's product: the values of step ${at("values")} come from it. If you are not, stop: the owner has to send this to the agent that works on that codebase.`,
+        ]
+      : []),
+    ...(templates.length + automations.length > 0 ? describeAccess(plan) : []),
+    ...describeEmails(plan),
   ];
 };
 
@@ -210,7 +212,8 @@ const describeValues = (plan: Plan): readonly string[] => {
   return [
     `This setup has ${questions.length} ${pick(questions, "value", "values")}. This page writes ${pick(questions, "it", "each one")} in two braces, such as \`{{${questions[0]?.id}}}\`.`,
     questions.map(describeQuestion).join("\n"),
-    "Look in the codebase first: the README, the package manifest, the metadata of the site, the emails it already sends, its routes, its example environment file. Ask the owner only for the values you could not find, all in one message, with your best guess for each. Do not make a value up.",
+    "Look in the codebase first: the README, the package manifest, the metadata of the site, the emails it already sends, its routes, its example environment file. People read these values in an email: write a name the way the product writes it.",
+    "If you could not find a value, ask the owner for it: all the missing ones in one message. You may suggest a value, but do not use it before they agree. Do not make a value up.",
     ...describeSenders(plan),
   ];
 };
@@ -224,7 +227,7 @@ const describeFilling = ({ questions, templates }: Plan): readonly string[] =>
           ...(templates.length > 0
             ? [
                 `- In ${pick(templates, "the email", "an email")}, write a value as HTML text: ${join(Object.entries(emailEntities).map(([character, entity]) => `\`${character}\` becomes \`${entity}\``))}. Anywhere else, write it as it is.`,
-                "- Leave what is in three braces, such as `{{{RESEND_UNSUBSCRIBE_URL}}}`. Resend fills it when it sends the email.",
+                "- Leave what is in three braces, such as `{{{RESEND_UNSUBSCRIBE_URL}}}`: Resend fills it when it sends the email. Make sure that your pattern for two braces does not match inside three.",
               ]
             : []),
         ].join("\n"),
@@ -238,19 +241,19 @@ const describeTemplate = ({
   html,
 }: Template): readonly string[] => [
   `### The email template "${template}"`,
-  `Look for it: \`GET /templates/${encodeURIComponent(template)}\`. If the answer is 404, create it: \`POST /templates\` with this body. Build the body with code, so that the email is encoded as JSON without a mistake.`,
+  `Look for it by its alias: \`GET /templates/${encodeURIComponent(template)}\`. If the answer is 404, create it: \`POST /templates\` with this body. Build the body with code, so that the email is encoded as JSON without a mistake.`,
   quote({
     name: template,
     alias: template,
     subject,
     html: `<the source of ${html}, with the values filled in>`,
   }),
-  "Then publish it, unless it was already there with the status `published`: `POST /templates/<id>/publish`. An automation can only send a published template.",
+  "Then publish it: `POST /templates/<id>/publish`. Skip this only when it was already there with the status `published`. Publishing sends nothing: it lets an automation use the template.",
 ];
 
 const describeEvent = (event: string): readonly string[] => [
   `### The event "${event}"`,
-  `Look for it: \`GET /events/${encodeURIComponent(event)}\`. If the answer is 404, create it: \`POST /events\` with the body \`${JSON.stringify({ name: event })}\`. An answer of 409 means that it is there already.`,
+  `Look for it: \`GET /events/${encodeURIComponent(event)}\`. If the answer is 404, create it: \`POST /events\` with the body \`${JSON.stringify({ name: event })}\`. An answer of 409 means that it is there already. This only gives the event its name: it sends nothing.`,
 ];
 
 const describeAutomation = ({
@@ -261,7 +264,7 @@ const describeAutomation = ({
   from,
 }: Automation): readonly string[] => [
   `### The automation "${automation}"`,
-  'Look for it by its name in `GET /automations?limit=100`. If the answer has `"has_more": true`, read the next page with `&after=<the id of the last automation>`. If no automation has this name, create it: `POST /automations` with this body.',
+  `Look for it in \`GET /automations?limit=100\`: its \`name\` is exactly \`${automation}\`. If the answer has \`"has_more": true\`, read the next page with \`&after=<the id of the last automation>\`. If it is not there, create it: \`POST /automations\` with this body. The \`id\` of the template in it is the alias of the template: send it as it is.`,
   quote(
     buildResendAutomation({
       name: automation,
@@ -273,13 +276,36 @@ const describeAutomation = ({
   ),
 ];
 
+const describeReading = ({
+  templates,
+  automations,
+}: Plan): readonly string[] => {
+  const readings = [
+    ...(templates.length > 0
+      ? [
+          `${pick(templates, "the template has", "each template has")} the status \`published\` in \`GET /templates/<alias>\``,
+        ]
+      : []),
+    ...(automations.length > 0
+      ? [
+          `${pick(automations, "the automation has", "each automation has")} the status \`disabled\` in \`GET /automations/<id>\``,
+        ]
+      : []),
+  ];
+
+  return [
+    `Then read back what you created: ${join(readings)}.`,
+    `If something was already there, leave it as it is and say so in your report. This page does not check what it holds${automations.length > 0 ? `, so tell the owner to look at it before they turn ${pick(automations, "the automation", "the automations")} on` : ""}. This is what makes it safe to follow this page twice.`,
+    "If Resend refuses a request, stop and report what it answered. After a 429, wait for the time in its `retry-after` header, or a second, and send the request again.",
+  ];
+};
+
 const describeCreate = (plan: Plan): readonly string[] => [
   ...describeFilling(plan),
   ...plan.templates.flatMap(describeTemplate),
   ...plan.events.flatMap(describeEvent),
   ...plan.automations.flatMap(describeAutomation),
-  "If something is already there, leave it as it is and say so in your report. That is what makes it safe to follow this page twice.",
-  "If Resend refuses a request, stop and report what it answered. After a 429, wait a second and send the request again.",
+  ...describeReading(plan),
 ];
 
 const describeChange = ({ task, automations }: Plan): readonly string[] => [
@@ -287,11 +313,11 @@ const describeChange = ({ task, automations }: Plan): readonly string[] => [
   ...(automations.length > 0 ? [eventSending] : []),
   "Rules for the change:",
   [
-    "- Find the code that the task names before you write anything. If it is not in this codebase, or the change is already there, change nothing: say what you looked for and what you found.",
+    "- If the change is already there, change nothing and say so.",
     "- Follow the conventions of the code around the change, and the instructions this project has for agents.",
     "- Change as little as possible. No refactors, no formatting changes, no new dependency when the project can already do the job.",
-    "- If the project documents its environment variables, such as in `.env.example`, add a new variable there.",
-    "- Run the checks of the project that cover the change.",
+    "- If the change needs a new environment variable and the project documents its variables, such as in `.env.example`, add it there.",
+    `- Run the checks of the project that cover the change.${automations.length > 0 ? " Make sure first that they do not reach Resend: where a test runs the changed code, replace the network the way the tests of the project do." : ""}`,
   ].join("\n"),
 ];
 
@@ -301,7 +327,7 @@ const describePullRequest = ({ skill }: Plan): readonly string[] => [
     "- If a pull request for this task is already open, do not open another one.",
     "- Title: short, written the way the recent commits of the repository are written.",
     "- Description: what changed and in which file, what the reviewer has to set before it works, and how to try it. A few short lines.",
-    "- If you cannot open a pull request, leave the change on the branch and say so in your report.",
+    "- If you cannot open a pull request, leave the change on the branch, and give the title and the description in your report.",
   ].join("\n"),
 ];
 
@@ -330,11 +356,12 @@ const describeReport = (plan: Plan): readonly string[] => {
   ];
 
   return [
-    "Tell the owner, in a few short lines:",
+    "Tell the owner, briefly:",
     [
       ...(questions.length > 0 ? ["- The values you used."] : []),
       ...(links.length > 0
         ? [
+            "- The access to Resend you used: the MCP server, the CLI, or the name of the variable and where you found it. Never the key.",
             `- What is in Resend now. For each thing of step ${at("create")}: created, already there, or not done and why. Link ${join(links)}.`,
           ]
         : []),
@@ -346,6 +373,7 @@ const describeReport = (plan: Plan): readonly string[] => {
           ]
         : []),
     ].join("\n"),
+    "If you stopped before the end, tell them this instead: what failed, in the words of the failure and without the key; what you had already created or changed, if anything; and what they have to do. Afterwards they can send you here again.",
   ];
 };
 
@@ -363,12 +391,13 @@ export const describeAgentSetup = ({
   setup,
   resend,
   setupUrl,
-  getFileUrl,
+  emails,
 }: AgentSetup): string => {
   const templates = setup.resend.filter((entity) => entity.kind === "template");
   const automations = setup.resend.filter(
     (entity) => entity.kind === "automation",
   );
+  const files = listEmails(setup);
   const steps: readonly Step[] = [
     "check",
     ...(setup.questions.length > 0 ? (["values"] as const) : []),
@@ -382,12 +411,18 @@ export const describeAgentSetup = ({
     templates,
     automations,
     events: [...new Set(automations.map(({ trigger }) => trigger))],
+    emails: files.flatMap((file) =>
+      Object.hasOwn(emails, file) ? [emails[file]] : [],
+    ),
     task: setup.pr ? close(setup.pr.trim()) : undefined,
     resend,
     setupUrl,
-    getFileUrl,
     at: (step) => steps.indexOf(step) + 1,
   };
+
+  if (plan.emails.length !== files.length) {
+    throw new Error("an email of the setup was not read");
+  }
 
   return `${[
     `# Set up ${skill}`,

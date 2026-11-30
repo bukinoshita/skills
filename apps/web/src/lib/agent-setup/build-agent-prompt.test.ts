@@ -23,7 +23,7 @@ describe("buildAgentPrompt", () => {
 
   it("keeps the last steps for the person who sends it", () => {
     expect(build()).toContain(
-      "Do not turn anything on, send anything or merge anything.",
+      "Leave every automation turned off, send nothing and merge nothing: those are mine to do.",
     );
   });
 

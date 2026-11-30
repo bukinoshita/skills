@@ -1,6 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import { parseSetup } from "@skills/setup/parse-setup";
-import { describeAgentSetup } from "./describe-agent-setup";
+import { type AgentEmail, describeAgentSetup } from "./describe-agent-setup";
 
 const template = "{ template: welcome, subject: hello, html: welcome.html }";
 
@@ -32,13 +32,20 @@ const noValues = parseSetup(
   `resend:\n  - ${template}\n  - { automation: welcome, trigger: user.signed_up, send: welcome, from: hi@acme.com }`,
 );
 
-const describeSetup = (setup = welcome): string =>
+const emails: Readonly<Record<string, AgentEmail>> = {
+  "welcome.html": {
+    url: "https://skills.test/agent/welcome-emails/welcome.html",
+    sha256: "0f1e2d",
+  },
+};
+
+const describeSetup = (setup = welcome, read = emails): string =>
   describeAgentSetup({
     skill: "welcome-emails",
     setup,
     resend: { url: "https://resend.test", apiUrl: "https://api.resend.test" },
     setupUrl: "https://skills.test/",
-    getFileUrl: (file) => `https://files.skills.test/welcome-emails/${file}`,
+    emails: read,
   });
 
 const listSteps = (page: string): readonly string[] =>
@@ -77,29 +84,47 @@ describe("describeAgentSetup", () => {
     ]);
   });
 
+  it("looks for the code of the task before anything is created", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "Find the code that the task of step 4 names. If it is not here, stop",
+    );
+  });
+
   it("checks the access to resend before anything is created", () => {
     const check = readStep(describeSetup(), "1. Check");
 
-    expect(check).toContain("The Resend API at `https://api.resend.test`.");
+    expect(check).toContain("The Resend API at `https://api.resend.test`");
     expect(check).toContain("list the domains: `GET /domains`");
-    expect(check).toContain("Keep the list for step 2.");
+    expect(check).toContain("ask for `api.resend.test` now.");
+  });
+
+  it("stops when no domain can send, the way one click setup refuses", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "A domain can send when its status is `verified`, `partially_verified` or `partially_failed`, and its `capabilities.sending` is not `disabled`. If no domain in the list can send, stop",
+    );
+  });
+
+  it("keeps the key out of the chat", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "Load the key with a command that does not show it. Do not open that file and do not print the key",
+    );
   });
 
   it("sends the owner to one click setup when the agent has no access", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "They can also do this setup in the browser: https://skills.test/",
+      "They can also do the whole setup in the browser, without you: https://skills.test/",
     );
   });
 
-  it("points to the email on the skills server", () => {
+  it("gives the email with what it must hash to", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "Download https://files.skills.test/welcome-emails/welcome.html with a plain HTTP request",
+      "- https://skills.test/agent/welcome-emails/welcome.html has the SHA-256 `0f1e2d`.",
     );
   });
 
-  it("names the hosts to ask an approval for", () => {
-    expect(readStep(describeSetup(), "1. Check")).toContain(
-      "ask for these at once: `files.skills.test` and `api.resend.test`.",
+  it("refuses to describe a setup with an email that was not read", () => {
+    expect(() => describeSetup(welcome, {})).toThrow(
+      "an email of the setup was not read",
     );
   });
 
@@ -110,16 +135,22 @@ describe("describeAgentSetup", () => {
       "- `{{product_name}}`: product name. One line of text, such as `acme`.",
     );
     expect(values).toContain(
-      "- `{{from}}`: send from. An email address. Use an address on a domain you verified in resend.",
+      '- `{{from}}`: send from. An email address. The owner is told: "use an address on a domain you verified in resend."',
     );
     expect(values).toContain(
       "- `{{cta_url}}`: where should new users go first? A link that starts with `https://`.",
     );
   });
 
+  it("uses no value that the owner did not give or agree to", () => {
+    expect(readStep(describeSetup(), "2. Find the values")).toContain(
+      "You may suggest a value, but do not use it before they agree. Do not make a value up.",
+    );
+  });
+
   it("checks the sender against the domains with the values", () => {
     expect(readStep(describeSetup(), "2. Find the values")).toContain(
-      'The automation "welcome" sends from `{{product_name}} <{{from}}>`. The part of the address after the `@` must be the exact name of a domain in the list of step 1',
+      'The automation "welcome" sends from `{{product_name}} <{{from}}>`. The part of its address after the `@` must be the exact name of a domain that can send (step 1).',
     );
   });
 
@@ -132,7 +163,7 @@ describe("describeAgentSetup", () => {
       "3. Report",
     ]);
     expect(readStep(page, "1. Check")).toContain(
-      'The automation "welcome" sends from `hi@acme.com`.',
+      'The automation "welcome" sends from `hi@acme.com`. The part of its address after the `@` must be the exact name of a domain that can send. If it is not, stop',
     );
   });
 
@@ -193,6 +224,12 @@ describe("describeAgentSetup", () => {
     );
   });
 
+  it("reads back that the template is published and the automation off", () => {
+    expect(readStep(describeSetup(), "3. Create")).toContain(
+      "Then read back what you created: the template has the status `published` in `GET /templates/<alias>` and the automation has the status `disabled` in `GET /automations/<id>`.",
+    );
+  });
+
   it("gives the task with how an application sends the event", () => {
     const change = readStep(describeSetup(), "4. Change the code");
 
@@ -200,6 +237,7 @@ describe("describeAgentSetup", () => {
       "The task: fire user.signed_up where the app creates a user.",
     );
     expect(change).toContain("POST https://api.resend.com/events/send");
+    expect(change).toContain("Make sure first that they do not reach Resend");
   });
 
   it("names the branch that one click setup opens", () => {
@@ -225,8 +263,14 @@ describe("describeAgentSetup", () => {
     );
   });
 
+  it("says what to report when it stopped before the end", () => {
+    expect(readStep(describeSetup(), "6. Report")).toContain(
+      "If you stopped before the end, tell them this instead: what failed",
+    );
+  });
+
   it("does not go to resend for a setup that only changes the code", () => {
-    const page = describeSetup(onlyCode);
+    const page = describeSetup(onlyCode, {});
 
     expect(listSteps(page)).toEqual([
       "1. Check before you create anything",
@@ -235,8 +279,7 @@ describe("describeAgentSetup", () => {
       "4. Report",
     ]);
     expect(page).toContain("The task: fix the readme.");
-    expect(page).not.toContain("GET /domains");
-    expect(page).not.toContain("events/send");
+    expect(page).not.toContain("Resend");
   });
 
   it("does not change the code for a setup that only creates in resend", () => {
@@ -249,5 +292,6 @@ describe("describeAgentSetup", () => {
     ]);
     expect(page).toContain("- Do not send an email, not even to try it.");
     expect(page).not.toContain("pull request");
+    expect(page).not.toContain("codebase of the owner");
   });
 });
