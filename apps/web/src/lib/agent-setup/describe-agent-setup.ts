@@ -78,7 +78,9 @@ const describeQuestion = ({
   [
     `- \`{{${id}}}\`: ${close(label.trim())}`,
     `${formats[type]}${placeholder ? `, such as \`${placeholder}\`` : ""}.`,
-    ...(hint ? [`The owner is told: "${close(hint.trim())}"`] : []),
+    ...(hint
+      ? [`In the browser, the owner is told: "${close(hint.trim())}"`]
+      : []),
   ].join(" ");
 
 const describeSenders = ({
@@ -133,7 +135,7 @@ const describeRules = ({
 }: Plan): readonly string[] => [
   "## Rules",
   [
-    `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change nothing. Finish them` : `Step ${at("check")} changes nothing. Finish it`} before you create anything. If a check fails, stop there: do not go on to a later step, and do not work around it.`,
+    `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change nothing. Finish them` : `Step ${at("check")} changes nothing. Finish it`} before you create anything. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
     `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
     ...(automations.length > 0
       ? [
@@ -158,11 +160,11 @@ const describeAccess = (plan: Plan): readonly string[] => {
   const { host } = new URL(resend.apiUrl);
 
   return [
-    "**Resend.** Use the access you already have. Take the first of these that you have:",
+    "**Resend.** Use the access you already have to the Resend account of the owner. Take the first of these that you have:",
     [
       "1. The Resend MCP server, if it is connected to you.",
       "2. The Resend CLI, if `resend` is installed and has an API key.",
-      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Load the key with a command that does not show it. Do not open that file and do not print the key: it would end up in the chat.`,
+      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Load the key with a command that does not show it, such as sourcing that file in the shell that sends the requests. Do not open the file and do not print the key: it would end up in the chat.`,
     ].join("\n"),
     `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
     "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
@@ -193,7 +195,7 @@ const describeCheck = (plan: Plan): readonly string[] => {
   return [
     ...(task
       ? [
-          `**The codebase.** You must be working in the codebase of the owner's product. Find the code that the task of step ${at("change")} names. If it is not here, stop: the owner has to send this to the agent that works on that codebase.`,
+          `**The codebase.** The task of step ${at("change")} is: ${task} Find the code that it names. If that code is not in this codebase, stop: the owner has to send this to the agent that works on the codebase where it is.`,
         ]
       : []),
     ...(!task && questions.length > 0
@@ -213,7 +215,7 @@ const describeValues = (plan: Plan): readonly string[] => {
     `This setup has ${questions.length} ${pick(questions, "value", "values")}. This page writes ${pick(questions, "it", "each one")} in two braces, such as \`{{${questions[0]?.id}}}\`.`,
     questions.map(describeQuestion).join("\n"),
     "Look in the codebase first: the README, the package manifest, the metadata of the site, the emails it already sends, its routes, its example environment file. People read these values in an email: write a name the way the product writes it.",
-    "If you could not find a value, ask the owner for it: all the missing ones in one message. You may suggest a value, but do not use it before they agree. Do not make a value up.",
+    "If you could not find a value, ask the owner for it: all the missing ones in one message. You may suggest a value, but do not use it before they agree. Do not make a value up, and do not go on before they answer.",
     ...describeSenders(plan),
   ];
 };
@@ -248,7 +250,7 @@ const describeTemplate = ({
     subject,
     html: `<the source of ${html}, with the values filled in>`,
   }),
-  "Then publish it: `POST /templates/<id>/publish`. Skip this only when it was already there with the status `published`. Publishing sends nothing: it lets an automation use the template.",
+  "Then publish it: `POST /templates/<id>/publish`, with the `id` of the template and no body. Skip this only when it was already there with the status `published`. Publishing sends nothing: it lets an automation use the template.",
 ];
 
 const describeEvent = (event: string): readonly string[] => [
@@ -295,7 +297,7 @@ const describeReading = ({
 
   return [
     `Then read back what you created: ${join(readings)}.`,
-    `If something was already there, leave it as it is and say so in your report. This page does not check what it holds${automations.length > 0 ? `, so tell the owner to look at it before they turn ${pick(automations, "the automation", "the automations")} on` : ""}. This is what makes it safe to follow this page twice.`,
+    `If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it, and say in your report whether it differs from what you would have created${automations.length > 0 ? `, and whether an automation is already turned on. The owner has to look at what differs before they turn ${pick(automations, "the automation", "the automations")} on` : ""}.`,
     "If Resend refuses a request, stop and report what it answered. After a 429, wait for the time in its `retry-after` header, or a second, and send the request again.",
   ];
 };
@@ -317,7 +319,7 @@ const describeChange = ({ task, automations }: Plan): readonly string[] => [
     "- Follow the conventions of the code around the change, and the instructions this project has for agents.",
     "- Change as little as possible. No refactors, no formatting changes, no new dependency when the project can already do the job.",
     "- If the change needs a new environment variable and the project documents its variables, such as in `.env.example`, add it there.",
-    `- Run the checks of the project that cover the change.${automations.length > 0 ? " Make sure first that they do not reach Resend: where a test runs the changed code, replace the network the way the tests of the project do." : ""}`,
+    `- Run the checks of the project that cover the change.${automations.length > 0 ? " Make sure first that they do not reach Resend: where a test runs the changed code, replace the network in it, with the tools the tests already use." : ""}`,
   ].join("\n"),
 ];
 
@@ -373,7 +375,7 @@ const describeReport = (plan: Plan): readonly string[] => {
           ]
         : []),
     ].join("\n"),
-    "If you stopped before the end, tell them this instead: what failed, in the words of the failure and without the key; what you had already created or changed, if anything; and what they have to do. Afterwards they can send you here again.",
+    "If you stopped before the end, tell them this instead: what stopped you, in the words of the failure when there is one, and never with the key; what you had already created or changed, if anything; and what they have to do. It is safe to follow this page again afterwards.",
   ];
 };
 

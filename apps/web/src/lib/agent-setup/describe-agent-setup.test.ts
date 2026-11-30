@@ -86,7 +86,7 @@ describe("describeAgentSetup", () => {
 
   it("looks for the code of the task before anything is created", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "Find the code that the task of step 4 names. If it is not here, stop",
+      "The task of step 4 is: fire user.signed_up where the app creates a user. Find the code that it names. If that code is not in this codebase, stop",
     );
   });
 
@@ -106,7 +106,7 @@ describe("describeAgentSetup", () => {
 
   it("keeps the key out of the chat", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "Load the key with a command that does not show it. Do not open that file and do not print the key",
+      "Load the key with a command that does not show it, such as sourcing that file in the shell that sends the requests. Do not open the file and do not print the key",
     );
   });
 
@@ -135,7 +135,7 @@ describe("describeAgentSetup", () => {
       "- `{{product_name}}`: product name. One line of text, such as `acme`.",
     );
     expect(values).toContain(
-      '- `{{from}}`: send from. An email address. The owner is told: "use an address on a domain you verified in resend."',
+      '- `{{from}}`: send from. An email address. In the browser, the owner is told: "use an address on a domain you verified in resend."',
     );
     expect(values).toContain(
       "- `{{cta_url}}`: where should new users go first? A link that starts with `https://`.",
@@ -144,7 +144,7 @@ describe("describeAgentSetup", () => {
 
   it("uses no value that the owner did not give or agree to", () => {
     expect(readStep(describeSetup(), "2. Find the values")).toContain(
-      "You may suggest a value, but do not use it before they agree. Do not make a value up.",
+      "You may suggest a value, but do not use it before they agree. Do not make a value up, and do not go on before they answer.",
     );
   });
 
@@ -230,6 +230,12 @@ describe("describeAgentSetup", () => {
     );
   });
 
+  it("says what differs when something was already there", () => {
+    expect(readStep(describeSetup(), "3. Create")).toContain(
+      "If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it, and say in your report whether it differs from what you would have created, and whether an automation is already turned on.",
+    );
+  });
+
   it("gives the task with how an application sends the event", () => {
     const change = readStep(describeSetup(), "4. Change the code");
 
@@ -265,7 +271,7 @@ describe("describeAgentSetup", () => {
 
   it("says what to report when it stopped before the end", () => {
     expect(readStep(describeSetup(), "6. Report")).toContain(
-      "If you stopped before the end, tell them this instead: what failed",
+      "If you stopped before the end, tell them this instead: what stopped you",
     );
   });
 
