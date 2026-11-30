@@ -1,0 +1,21 @@
+{
+  "name": "@skills/setup",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./parse-setup": "./src/parse-setup.ts",
+    "./validate-answer": "./src/validate-answer.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "yaml": "2.9.1",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "bun-types": "1.2.15",
+    "typescript": "7.0.2"
+  }
+}

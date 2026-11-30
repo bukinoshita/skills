@@ -1,0 +1,74 @@
+"use client";
+
+import { type FormEvent, useActionState, useId, useState } from "react";
+import type { SetupLoad } from "./load-setup";
+import styles from "./setup.module.css";
+import { SetupWizard } from "./setup-wizard";
+
+type OneClickSetupProps = {
+  readonly skill: string;
+  readonly loadSetupAction: () => Promise<SetupLoad>;
+};
+
+const failedRequest = (error: unknown): SetupLoad => {
+  console.error("[one-click-setup] failed to request setup", {
+    error: error instanceof Error ? error.message : error,
+  });
+
+  return { status: "failed", error: "the skill couldn't be read. try again." };
+};
+
+export const OneClickSetup = ({
+  skill,
+  loadSetupAction,
+}: OneClickSetupProps) => {
+  const failureId = useId();
+  const [load, read, isReading] = useActionState<SetupLoad | undefined>(
+    () => loadSetupAction().catch(failedRequest),
+    undefined,
+  );
+  const [closedLoad, setClosedLoad] = useState<SetupLoad>();
+  const failure =
+    !isReading && load?.status === "failed" ? load.error : undefined;
+  const setup =
+    load?.status === "loaded" && load !== closedLoad ? load.setup : undefined;
+
+  const ignoreWhileReading = (event: FormEvent<HTMLFormElement>) => {
+    if (isReading) {
+      event.preventDefault();
+    }
+  };
+
+  return (
+    <>
+      <form
+        action={read}
+        onSubmit={ignoreWhileReading}
+        className={styles.trigger}
+      >
+        <button
+          type="submit"
+          aria-disabled={isReading}
+          aria-describedby={failure ? failureId : undefined}
+          className={styles.button}
+        >
+          {isReading ? "reading skill\u2026" : "one click setup"}
+        </button>
+
+        {failure ? (
+          <p id={failureId} role="alert" className={styles.failure}>
+            {failure}
+          </p>
+        ) : null}
+      </form>
+
+      {setup ? (
+        <SetupWizard
+          skill={skill}
+          setup={setup}
+          onClose={() => setClosedLoad(load)}
+        />
+      ) : null}
+    </>
+  );
+};

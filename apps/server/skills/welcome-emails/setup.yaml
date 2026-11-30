@@ -1,0 +1,22 @@
+questions:
+  - id: product_name
+    label: product name
+    type: text
+    placeholder: acme
+  - id: from
+    label: send from
+    type: email
+    placeholder: welcome@example.com
+    hint: use an address on a domain you verified in resend.
+  - id: cta_url
+    label: where should new users go first?
+    type: url
+    placeholder: https://example.com/projects/new
+
+resend:
+  - template: welcome
+  - automation: welcome
+    trigger: user.signed_up
+    send: welcome
+
+pr: fire user.signed_up where the app creates a user.
