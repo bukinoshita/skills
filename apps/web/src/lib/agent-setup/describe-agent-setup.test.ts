@@ -106,7 +106,7 @@ describe("describeAgentSetup", () => {
 
   it("keeps the key out of the chat", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "Load the key with a command that does not show it, such as sourcing that file in the shell that sends the requests. Do not open the file and do not print the key",
+      "Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key",
     );
   });
 
@@ -232,7 +232,13 @@ describe("describeAgentSetup", () => {
 
   it("says what differs when something was already there", () => {
     expect(readStep(describeSetup(), "3. Create")).toContain(
-      "If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it, and say in your report whether it differs from what you would have created, and whether an automation is already turned on.",
+      "If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it the same way, and say in your report whether it differs from what you would have created.",
+    );
+  });
+
+  it("warns that merging starts the emails when the automation is already on", () => {
+    expect(readStep(describeSetup(), "3. Create")).toContain(
+      "If an automation was already there and is turned on, leave it on and say so first in your report and in the description of the pull request: the emails start when the change is merged.",
     );
   });
 

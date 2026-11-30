@@ -164,7 +164,7 @@ const describeAccess = (plan: Plan): readonly string[] => {
     [
       "1. The Resend MCP server, if it is connected to you.",
       "2. The Resend CLI, if `resend` is installed and has an API key.",
-      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Load the key with a command that does not show it, such as sourcing that file in the shell that sends the requests. Do not open the file and do not print the key: it would end up in the chat.`,
+      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of the project, such as \`.env.local\`. Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
     ].join("\n"),
     `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
     "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
@@ -281,6 +281,7 @@ const describeAutomation = ({
 const describeReading = ({
   templates,
   automations,
+  task,
 }: Plan): readonly string[] => {
   const readings = [
     ...(templates.length > 0
@@ -297,7 +298,12 @@ const describeReading = ({
 
   return [
     `Then read back what you created: ${join(readings)}.`,
-    `If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it, and say in your report whether it differs from what you would have created${automations.length > 0 ? `, and whether an automation is already turned on. The owner has to look at what differs before they turn ${pick(automations, "the automation", "the automations")} on` : ""}.`,
+    `If something was already there, leave it as it is: this is what makes it safe to follow this page twice. Read it the same way, and say in your report whether it differs from what you would have created. The owner has to look at what differs${automations.length > 0 ? ` before they turn ${pick(automations, "the automation", "the automations")} on` : ""}.`,
+    ...(automations.length > 0
+      ? [
+          `If an automation was already there and is turned on, leave it on and say so first in your report${task ? " and in the description of the pull request: the emails start when the change is merged" : ""}.`,
+        ]
+      : []),
     "If Resend refuses a request, stop and report what it answered. After a 429, wait for the time in its `retry-after` header, or a second, and send the request again.",
   ];
 };
