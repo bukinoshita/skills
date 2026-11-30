@@ -1,14 +1,10 @@
 import { z } from "zod";
+import {
+  buildResendAutomation,
+  type ResendAutomation,
+} from "./build-resend-automation";
 import type { Ensured } from "./ensure-resend-template";
 import { fetchResend, type ResendAccess } from "./fetch-resend";
-
-type Automation = Readonly<{
-  name: string;
-  trigger: string;
-  delay?: string;
-  template: string;
-  from: string;
-}>;
 
 const pageSize = 100;
 
@@ -41,36 +37,9 @@ const findAutomation = async (
     : findAutomation(access, name, last.id, page + 1);
 };
 
-const buildGraph = ({ trigger, delay, template, from }: Automation) => {
-  const start = {
-    key: "start",
-    type: "trigger",
-    config: { event_name: trigger },
-  };
-  const send = {
-    key: "send",
-    type: "send_email",
-    config: { template: { id: template }, from },
-  };
-
-  return delay
-    ? {
-        steps: [
-          start,
-          { key: "wait", type: "delay", config: { duration: delay } },
-          send,
-        ],
-        connections: [
-          { from: "start", to: "wait" },
-          { from: "wait", to: "send" },
-        ],
-      }
-    : { steps: [start, send], connections: [{ from: "start", to: "send" }] };
-};
-
 export const ensureResendAutomation = async (
   access: ResendAccess,
-  automation: Automation,
+  automation: ResendAutomation,
 ): Promise<Ensured> => {
   const found = await findAutomation(access, automation.name);
 
@@ -82,11 +51,7 @@ export const ensureResendAutomation = async (
     ...access,
     method: "POST",
     path: "/automations",
-    body: {
-      name: automation.name,
-      status: "disabled",
-      ...buildGraph(automation),
-    },
+    body: buildResendAutomation(automation),
     schema: automationSchema,
   });
 
