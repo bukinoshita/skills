@@ -23,4 +23,4 @@ resend:
     send: welcome
     from: "{{product_name}} <{{from}}>"
 
-pr: fire user.signed_up where the app creates a user.
+pr: fire user.signed_up where the app creates a user. if the app has no sign up, build it first.

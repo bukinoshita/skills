@@ -15,6 +15,14 @@ describe("skills", () => {
     expect(setups).toContain("welcome-emails/setup.yaml");
   });
 
+  it("builds the sign up of an app that has none, for welcome-emails", async () => {
+    const { pr } = parseSetup(await read("welcome-emails/setup.yaml"));
+
+    expect(pr).toBe(
+      "fire user.signed_up where the app creates a user. if the app has no sign up, build it first.",
+    );
+  });
+
   it.each(setups)("%s can be read by one click setup", async (setup) => {
     const source = await read(setup);
 
