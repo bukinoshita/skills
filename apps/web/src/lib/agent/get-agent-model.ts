@@ -1,18 +1,19 @@
-import { createGateway, type LanguageModel } from "ai";
+import { anthropic } from "@ai-sdk/anthropic";
+import { APICallError, type LanguageModel, LoadAPIKeyError } from "ai";
 
-const defaultModel = "anthropic/claude-sonnet-5.5";
+const defaultModel = "claude-sonnet-5-5";
 
-const isRefusal = ({ name, message }: Error): boolean =>
-  name === "GatewayAuthenticationError" ||
-  (name === "GatewayError" && /unauthenticated/i.test(message));
+const unauthorized = 401;
 
-export const getAgentModel = (): LanguageModel => {
-  const { AI_GATEWAY_MODEL: model, AI_GATEWAY_URL: baseURL } = process.env;
+const forbidden = 403;
 
-  return baseURL
-    ? createGateway({ baseURL })(model || defaultModel)
-    : model || defaultModel;
-};
+const isRefusal = (error: Error): boolean =>
+  LoadAPIKeyError.isInstance(error) ||
+  (APICallError.isInstance(error) &&
+    (error.statusCode === unauthorized || error.statusCode === forbidden));
+
+export const getAgentModel = (): LanguageModel =>
+  anthropic(process.env.ANTHROPIC_MODEL || defaultModel);
 
 export const isMissingModelAccess = (error: unknown): boolean =>
   error instanceof Error &&

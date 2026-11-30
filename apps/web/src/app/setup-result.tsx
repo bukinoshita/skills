@@ -79,7 +79,7 @@ const PullRequestDetail = ({
     {pullRequest.status === "unconfigured"
       ? `not opened. the agent that writes it isn't set up.${
           process.env.NODE_ENV === "development"
-            ? " add AI_GATEWAY_API_KEY to apps/web/.env.local."
+            ? " add ANTHROPIC_API_KEY to apps/web/.env.local."
             : ""
         } `
       : null}

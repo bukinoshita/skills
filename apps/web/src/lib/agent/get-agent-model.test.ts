@@ -1,41 +1,62 @@
-import { describe, expect, it } from "bun:test";
-import { isMissingModelAccess } from "./get-agent-model";
+import { afterEach, describe, expect, it } from "bun:test";
+import { APICallError, LoadAPIKeyError, RetryError } from "ai";
+import { getAgentModel, isMissingModelAccess } from "./get-agent-model";
 
-const named = (name: string, message: string, cause?: unknown): Error =>
-  Object.assign(new Error(message, { cause }), { name });
+const model = process.env.ANTHROPIC_MODEL;
+
+const missingKey = new LoadAPIKeyError({
+  message: "Anthropic API key is missing.",
+});
+
+const answer = (statusCode: number | undefined, message: string) =>
+  new APICallError({
+    message,
+    url: "https://api.anthropic.com/v1/messages",
+    requestBodyValues: {},
+    statusCode,
+  });
+
+const rejectedKey = answer(401, "invalid x-api-key");
+
+describe("getAgentModel", () => {
+  afterEach(() => {
+    process.env.ANTHROPIC_MODEL = model ?? "";
+  });
+
+  it("asks anthropic for claude sonnet", () => {
+    process.env.ANTHROPIC_MODEL = "";
+
+    expect(getAgentModel()).toMatchObject({
+      provider: "anthropic.messages",
+      modelId: "claude-sonnet-5-5",
+    });
+  });
+
+  it("asks for the model that is set", () => {
+    process.env.ANTHROPIC_MODEL = "claude-haiku-5-5";
+
+    expect(getAgentModel()).toMatchObject({ modelId: "claude-haiku-5-5" });
+  });
+});
 
 describe("isMissingModelAccess", () => {
   it.each([
+    ["a key that is not set", missingKey],
+    ["a key that anthropic rejects", rejectedKey],
     [
-      "the gateway refusing the request",
-      named("GatewayAuthenticationError", "No authentication provided"),
-    ],
-    [
-      "the message the sdk shows in development",
-      named(
-        "GatewayAuthenticationError",
-        "\u001b[1m\u001b[31mUnauthenticated request to AI Gateway.\u001b[0m",
-      ),
-    ],
-    [
-      "the message the sdk shows in production",
-      named(
-        "GatewayError",
-        "Unauthenticated. Configure AI_GATEWAY_API_KEY or use a provider module.",
-      ),
+      "a key that cannot use the model",
+      answer(403, "Your API key does not have permission to use this model."),
     ],
     [
       "a refusal that caused another error",
-      named(
-        "Error",
-        "the step failed",
-        named("GatewayAuthenticationError", "Invalid API key"),
-      ),
+      new Error("the step failed", { cause: rejectedKey }),
     ],
     [
       "a refusal that ended the retries",
-      Object.assign(named("AI_RetryError", "failed after 3 attempts"), {
-        lastError: named("GatewayAuthenticationError", "Invalid API key"),
+      new RetryError({
+        message: "failed after 3 attempts",
+        reason: "maxRetriesExceeded",
+        errors: [answer(529, "Overloaded"), rejectedKey],
       }),
     ],
   ])("finds %s", (_, error) => {
@@ -43,10 +64,12 @@ describe("isMissingModelAccess", () => {
   });
 
   it.each([
-    ["another gateway error", named("GatewayError", "Model not found")],
-    ["a rate limit", named("GatewayRateLimitError", "Too many requests")],
-    ["a plain error", new Error("Unauthenticated")],
-    ["a value that is not an error", "GatewayAuthenticationError"],
+    ["a model that does not exist", answer(404, "model: claude-sonnet")],
+    ["a rate limit", answer(429, "Too many requests")],
+    ["an api that is overloaded", answer(529, "Overloaded")],
+    ["a request that got no answer", answer(undefined, "fetch failed")],
+    ["a plain error", new Error("invalid x-api-key")],
+    ["a value that is not an error", "AI_LoadAPIKeyError"],
     ["nothing", undefined],
   ])("ignores %s", (_, error) => {
     expect(isMissingModelAccess(error)).toBe(false);
