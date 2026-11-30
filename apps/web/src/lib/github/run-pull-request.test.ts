@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, spyOn } from "bun:test";
+import { LoadAPIKeyError } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { runPullRequest } from "./run-pull-request";
 
@@ -452,9 +453,7 @@ describe("runPullRequest", () => {
     const github = startGithub();
     const model = new MockLanguageModelV4({
       doGenerate: async () => {
-        throw Object.assign(new Error("No authentication provided"), {
-          name: "GatewayAuthenticationError",
-        });
+        throw new LoadAPIKeyError({ message: "Anthropic API key is missing." });
       },
     });
 

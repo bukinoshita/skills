@@ -10,6 +10,7 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@ai-sdk/anthropic": "4.0.112",
     "@skills/setup": "workspace:*",
     "ai": "7.0.185",
     "next": "16.4.6",
