@@ -107,7 +107,7 @@ describe("describeAgentSetup", () => {
     const page = describeSetup();
 
     expect(page).toContain(
-      "The code of that product is in the GitHub repository `acme/app`. Do the steps in order.",
+      "This page calls them the owner. They chose the GitHub repository `acme/app` for it. Do the steps in order.",
     );
     expect(readStep(page, "What this sets up")).toContain(
       "In the GitHub repository `acme/app`, as a pull request:",
@@ -132,9 +132,9 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("uses the clone of an earlier time, so that the page can be followed twice", () => {
+  it("works in the checkout that is already there, so that the page can be followed twice", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "If the clone of an earlier time is still there, use it. Cloning changes nothing on GitHub.",
+      "If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
     );
   });
 

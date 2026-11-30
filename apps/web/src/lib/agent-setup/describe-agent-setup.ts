@@ -243,7 +243,7 @@ const describeRepository = ({
     "Get to the repository with the access to GitHub that you already have:",
     [
       `- If you are in a checkout of it, work there. You are in one when a remote of the git repository you are in is \`${name}\` on GitHub.`,
-      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If the clone of an earlier time is still there, use it. Cloning changes nothing on GitHub.",
+      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
       `- If you cannot run git but you have tools that read and change a repository on GitHub, use them on \`${name}\`.`,
     ].join("\n"),
     "When the folder you were in is not that repository, its files stay as they are, whatever they hold. Do not use them for this setup, and do not change them.",
@@ -522,7 +522,7 @@ export const describeAgentSetup = ({
 
   return `${[
     `# Set up ${skill}`,
-    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. ${plan.repository ? `The code of that product is in the GitHub repository \`${plan.repository.name}\`. ` : ""}Do the steps in order.`,
+    `This page is written for a coding agent. Someone sent you here to set up ${skill} for their product. This page calls them the owner. ${plan.repository ? `They chose the GitHub repository \`${plan.repository.name}\` for it. ` : ""}Do the steps in order.`,
     ...describeOutcome(plan, setup),
     ...describeRules(plan),
     ...steps.flatMap((step) => [
