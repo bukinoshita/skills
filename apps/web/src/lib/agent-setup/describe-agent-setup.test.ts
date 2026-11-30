@@ -135,7 +135,7 @@ describe("describeAgentSetup", () => {
 
   it("stops before anything is created when no server can send the event", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "Look as well for code that runs on a server in that codebase. Step 4 sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop",
+      "Look as well for code that runs on a server in that codebase. Step 4 sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.",
     );
   });
 

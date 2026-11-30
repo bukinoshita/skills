@@ -205,7 +205,7 @@ const describeCheck = (plan: Plan): readonly string[] => {
           `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to send this to the agent that works on the codebase where it is. If the task says to build it, go on: step ${at("change")} builds it.`,
           ...(automations.length > 0
             ? [
-                `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: tell the owner that the event has nowhere safe to be sent from.`,
+                `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,
               ]
             : []),
         ]
