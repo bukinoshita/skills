@@ -7,15 +7,12 @@ const skillName = /^(?=.{1,64}$)[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const isSkillName = (skill: unknown): skill is string =>
   typeof skill === "string" && skillName.test(skill);
 
-export const getSkillFileUrl = (skill: string, file: string): string =>
-  new URL(`/${skill}/${file}`, skillsUrl).href;
-
 export const readSkillFile = async (
   skill: string,
   file: string,
 ): Promise<Reading | undefined> => {
   try {
-    const response = await fetch(getSkillFileUrl(skill, file), {
+    const response = await fetch(new URL(`/${skill}/${file}`, skillsUrl), {
       signal: AbortSignal.timeout(5_000),
     });
 
