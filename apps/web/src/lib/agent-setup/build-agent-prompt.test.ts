@@ -33,9 +33,9 @@ describe("buildAgentPrompt", () => {
     );
   });
 
-  it("lets the agent read that repository and change it in a pull request, and nothing else", () => {
+  it("lets the agent clone that repository and change it in a pull request, and nothing else", () => {
     expect(build()).toContain(
-      "It only reads from that site and from that repository, sets things up in Resend and changes the code of that repository in a pull request: if it asks for anything else, stop and tell me.",
+      "It only reads from that site, clones that repository when you are not in a checkout of it, sets things up in Resend and changes the code of that repository in a pull request: if it asks for anything else, stop and tell me.",
     );
   });
 

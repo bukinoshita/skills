@@ -138,45 +138,61 @@ const describeOutcome = (
     : []),
 ];
 
-const describeRules = ({
-  questions,
+const describeUnchanged = ({
   templates,
   automations,
-  task,
-  at,
-}: Plan): readonly string[] => [
-  "## Rules",
-  [
-    `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change nothing. Finish them` : `Step ${at("check")} changes nothing. Finish it`} before you create anything. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
-    `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
-    ...(automations.length > 0
-      ? [
-          `- Leave ${pick(automations, "the automation", "the automations")} turned off. Do not send an event or an email, not even to try it.`,
-        ]
-      : []),
-    ...(automations.length === 0 && templates.length > 0
-      ? ["- Do not send an email, not even to try it."]
-      : []),
-    ...(task
-      ? [
-          "- Do not merge the pull request, push to the default branch or deploy.",
-        ]
-      : []),
-    "- Never ask for an API key in the chat. Never print, log or commit one.",
-    "- Report only what a response confirmed.",
-  ].join("\n"),
-];
+  repository,
+}: Plan): string => {
+  if (!repository) {
+    return "nothing";
+  }
+
+  return templates.length + automations.length > 0
+    ? "nothing in Resend or on GitHub"
+    : "nothing on GitHub";
+};
+
+const describeRules = (plan: Plan): readonly string[] => {
+  const { questions, templates, automations, task, at } = plan;
+  const unchanged = describeUnchanged(plan);
+
+  return [
+    "## Rules",
+    [
+      `- ${questions.length > 0 ? `Steps ${at("check")} and ${at("values")} change ${unchanged}. Finish them` : `Step ${at("check")} changes ${unchanged}. Finish it`} before you create anything. If a check fails, stop right there: do not go on to the next check or step, and do not work around it.`,
+      `- Create only what this page lists. Look for each thing before you create it. Do not change or delete what is already there${templates.length > 0 ? `, with one exception: step ${at("create")} publishes a template that was left as a draft` : ""}.`,
+      ...(automations.length > 0
+        ? [
+            `- Leave ${pick(automations, "the automation", "the automations")} turned off. Do not send an event or an email, not even to try it.`,
+          ]
+        : []),
+      ...(automations.length === 0 && templates.length > 0
+        ? ["- Do not send an email, not even to try it."]
+        : []),
+      ...(task
+        ? [
+            "- Do not merge the pull request, push to the default branch or deploy.",
+          ]
+        : []),
+      "- Never ask for an API key in the chat. Never print, log or commit one.",
+      "- Report only what a response confirmed.",
+    ].join("\n"),
+  ];
+};
 
 const describeAccess = (plan: Plan): readonly string[] => {
   const { questions, automations, repository, resend, setupUrl } = plan;
   const { host } = new URL(resend.apiUrl);
+  const envFile = repository
+    ? "your checkout of the repository, such as `.env.local`. Do not take a key from another project, even the one you were started in: it may be for another Resend account."
+    : "the project, such as `.env.local`.";
 
   return [
     "**Resend.** Use the access you already have to the Resend account of the owner. Take the first of these that you have:",
     [
       "1. The Resend MCP server, if it is connected to you.",
       "2. The Resend CLI, if `resend` is installed and has an API key.",
-      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of ${repository ? "your checkout of the repository" : "the project"}, such as \`.env.local\`. Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
+      `3. The Resend API at \`${resend.apiUrl}\`, with an API key. Look for \`RESEND_API_KEY\` in your environment, then in the local env file of ${envFile} Read the key inside the command that sends a request, so that it is never shown and does not stay in your shell. Do not open the file and do not print the key: it would end up in the chat.`,
     ].join("\n"),
     `This page writes each operation as a request to the API. With the MCP server or the CLI, do the same operation with the same values. With the API, send \`Authorization: Bearer <key>\` with every request, and a \`User-Agent\` header: Resend refuses a request without one. Send each body as JSON, with \`Content-Type: application/json\`.${host === new URL(setupUrl).host ? "" : ` If your network asks for an approval for each host, ask for \`${host}\` now.`}`,
     "To check your access, list the domains: `GET /domains`. Without a limit, it answers with all of them. A list means that you can reach Resend and that you may do more than send. A key that may only send is refused with `restricted_api_key`.",
@@ -221,23 +237,25 @@ const describeRepository = ({
     "Get to the repository with the access to GitHub that you already have:",
     [
       `- If you are in a checkout of it, work there. You are in one when a remote of the git repository you are in is \`${name}\` on GitHub.`,
-      "- If you are not, clone it into a new folder that is not inside another project, and work in the clone. Cloning changes nothing on GitHub. Leave the files of the folder you were in as they are: do not read them for this setup, and do not change them.",
+      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. Cloning changes nothing on GitHub.",
       `- If you cannot run git but you have tools that read and change a repository on GitHub, use them on \`${name}\`.`,
     ].join("\n"),
-    `If you cannot read the repository, stop. Tell the owner the exact failure. Do not sign in for them, and do not work in another codebase instead. They can give you access to GitHub, or open you in a checkout of the repository. They can also do the whole setup in the browser, without you: ${setupUrl}`,
+    "When the folder you were in is not that repository, its files stay as they are, whatever they hold. Do not use them for this setup, and do not change them.",
+    `If you cannot read the repository, stop. Tell the owner the exact failure. GitHub answers the same way for a repository that does not exist and for one that you may not see: say so. Do not sign in for them, and do not work in another codebase instead. They can give you access to GitHub, or open you in a checkout of the repository. At ${setupUrl} they can choose another repository and copy the prompt again, or do the whole setup in the browser, without you.`,
   ];
 };
 
 const describeCodebase = ({
   task,
   automations,
+  setupUrl,
   at,
 }: Plan): readonly string[] =>
   task
     ? [
         `**The codebase.** The task of step ${at("change")} is: ${task}`,
-        "The repository must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app, and send you the prompt again. If you cannot tell, ask the owner, and do not go on before they answer.",
-        `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is, and send you the prompt again. If the task says to build it, go on: step ${at("change")} builds it.`,
+        `The repository must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app at ${setupUrl}, and send you the prompt that it copies. If you cannot tell, ask the owner, and do not go on before they answer.`,
+        `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is at ${setupUrl}, and send you the prompt that it copies. If the task says to build it, go on: step ${at("change")} builds it.`,
         ...(automations.length > 0
           ? [
               `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,

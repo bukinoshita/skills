@@ -126,9 +126,15 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("clones the repository when the agent is somewhere else, and leaves that folder alone", () => {
+  it("clones the repository when the agent is somewhere else, where the owner can find the clone", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "- If you are not, clone it into a new folder that is not inside another project, and work in the clone. Cloning changes nothing on GitHub. Leave the files of the folder you were in as they are: do not read them for this setup, and do not change them.",
+      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. Cloning changes nothing on GitHub.",
+    );
+  });
+
+  it("leaves the folder the agent was in alone when it is not the repository", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "When the folder you were in is not that repository, its files stay as they are, whatever they hold. Do not use them for this setup, and do not change them.",
     );
   });
 
@@ -140,7 +146,13 @@ describe("describeAgentSetup", () => {
 
   it("stops when the repository cannot be read, without working somewhere else", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "If you cannot read the repository, stop. Tell the owner the exact failure. Do not sign in for them, and do not work in another codebase instead. They can give you access to GitHub, or open you in a checkout of the repository. They can also do the whole setup in the browser, without you: https://skills.test/",
+      "If you cannot read the repository, stop. Tell the owner the exact failure. GitHub answers the same way for a repository that does not exist and for one that you may not see: say so. Do not sign in for them, and do not work in another codebase instead.",
+    );
+  });
+
+  it("says what the owner can do about a repository that cannot be read", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "They can give you access to GitHub, or open you in a checkout of the repository. At https://skills.test/ they can choose another repository and copy the prompt again, or do the whole setup in the browser, without you.",
     );
   });
 
@@ -167,7 +179,7 @@ describe("describeAgentSetup", () => {
 
   it("stops in a repository that is not that app, even though the owner chose it", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app, and send you the prompt again.",
+      "A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If the repository is not that app, stop: the owner has to choose the repository of the app at https://skills.test/, and send you the prompt that it copies.",
     );
   });
 
@@ -191,7 +203,7 @@ describe("describeAgentSetup", () => {
 
   it("stops when the code is missing and the task does not say to build it", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is, and send you the prompt again.",
+      "If the code is not there and the task does not say to build it, stop: the owner has to choose the repository where it is at https://skills.test/, and send you the prompt that it copies.",
     );
   });
 
@@ -231,12 +243,24 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("looks for the key in the checkout of the repository, not in the folder around the agent", () => {
+  it("looks for the key in the checkout of the repository, and takes none from another project", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "Look for `RESEND_API_KEY` in your environment, then in the local env file of your checkout of the repository, such as `.env.local`.",
+      "Look for `RESEND_API_KEY` in your environment, then in the local env file of your checkout of the repository, such as `.env.local`. Do not take a key from another project, even the one you were started in: it may be for another Resend account. Read the key inside the command",
     );
     expect(readStep(describeSetup(noValues), "1. Check")).toContain(
-      "Look for `RESEND_API_KEY` in your environment, then in the local env file of the project, such as `.env.local`.",
+      "Look for `RESEND_API_KEY` in your environment, then in the local env file of the project, such as `.env.local`. Read the key inside the command",
+    );
+  });
+
+  it("says that the checks change nothing in resend or on github, since a clone is made", () => {
+    expect(readStep(describeSetup(), "Rules")).toContain(
+      "- Steps 1 and 2 change nothing in Resend or on GitHub. Finish them before you create anything.",
+    );
+    expect(readStep(describeSetup(onlyCode, {}), "Rules")).toContain(
+      "- Step 1 changes nothing on GitHub. Finish it before you create anything.",
+    );
+    expect(readStep(describeSetup(onlyResend), "Rules")).toContain(
+      "- Step 1 changes nothing. Finish it before you create anything.",
     );
   });
 

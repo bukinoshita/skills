@@ -35,7 +35,7 @@ export const refuseAgent = (refusal: Refusal): Response =>
 
 export const refuseUnconnected = (setupUrl: string): Response =>
   respondToAgent(
-    `This link does not name the GitHub repository that holds the code, so there is nothing to follow here. Do not use the folder you are in instead, and do not guess a repository. Stop, and tell the person who sent you here: they have to open ${setupUrl}, connect their accounts and choose the repository there, then send you the prompt that it copies.\n`,
+    `This link does not name the GitHub repository that holds the code, so there is nothing to follow here. Do not use the folder you are in instead, and do not guess a repository. Stop, and tell the person who sent you here: they have to open ${setupUrl}, choose "copy for your agent", connect their accounts and choose the repository there, then send you the prompt that it copies.\n`,
     "text/markdown",
     400,
   );
