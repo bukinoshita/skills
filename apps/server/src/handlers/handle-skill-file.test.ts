@@ -5,6 +5,7 @@ import { handleSkillFile } from "./handle-skill-file";
 const directory = await createSkillsDirectory({
   "resend/SKILL.md": "# resend\n\nsend email ✉️\n",
   "resend/setup.yaml": "pr: send email\n",
+  "resend/welcome.html": "<p>welcome to {{product_name}}</p>\n",
   "resend/references/sending.md": "# sending\n",
   "resend/notes.txt": "notes\n",
   "resend/.draft.md": "# draft\n",
@@ -42,6 +43,16 @@ describe("handleSkillFile", () => {
     expect(await response.text()).toBe("pr: send email\n");
   });
 
+  it("serves an email as utf-8 html", async () => {
+    const response = await request("/resend/welcome.html");
+
+    expect(response.status).toBe(200);
+    expect(response.headers.get("Content-Type")).toBe(
+      "text/html; charset=utf-8",
+    );
+    expect(await response.text()).toBe("<p>welcome to {{product_name}}</p>\n");
+  });
+
   it("responds with the content of a nested file", async () => {
     const response = await request("/resend/references/sending.md");
 
@@ -57,7 +68,7 @@ describe("handleSkillFile", () => {
 
   it.each([
     ["a file that does not exist", "/resend/missing.md"],
-    ["a file that is not markdown or yaml", "/resend/notes.txt"],
+    ["a file that is not markdown, yaml or html", "/resend/notes.txt"],
     ["a hidden file", "/resend/.draft.md"],
     ["a directory named like a markdown file", "/archive.md"],
     ["a file outside the directory", "/..%2fsecret.md"],

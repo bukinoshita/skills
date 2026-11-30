@@ -8,6 +8,7 @@ export type SkillFile = {
 const contentTypes = [
   [".md", "text/markdown; charset=utf-8"],
   [".yaml", "application/yaml"],
+  [".html", "text/html; charset=utf-8"],
 ] as const;
 
 const getContentType = (pathname: string): string | undefined =>

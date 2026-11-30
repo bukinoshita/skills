@@ -1,35 +1,71 @@
-import type { z } from "zod";
+import { z } from "zod";
 
-type GithubRequest<Schema extends z.ZodType> = Readonly<{
-  apiUrl: string;
-  path: string;
-  token: string;
-  schema: Schema;
-}>;
+export type GithubAccess = Readonly<{ apiUrl: string; token: string }>;
 
-export const fetchGithub = async <Schema extends z.ZodType>({
+type GithubRequest<Schema extends z.ZodType> = GithubAccess &
+  Readonly<{
+    path: string;
+    schema: Schema;
+    method?: "GET" | "POST" | "PATCH";
+    body?: unknown;
+    accept?: string;
+    timeout?: number;
+  }>;
+
+const refusalSchema = z.object({ status: z.number() });
+
+const unauthorized = 401;
+
+export const readGithubStatus = (error: unknown): number | undefined =>
+  error instanceof Error
+    ? refusalSchema.safeParse(error.cause).data?.status
+    : undefined;
+
+export const requestGithub = async <Schema extends z.ZodType>({
   apiUrl,
   path,
   token,
   schema,
-}: GithubRequest<Schema>): Promise<z.infer<Schema> | undefined> => {
+  method = "GET",
+  body,
+  accept = "application/vnd.github+json",
+  timeout = 10_000,
+}: GithubRequest<Schema>): Promise<z.infer<Schema>> => {
   const response = await fetch(`${apiUrl}${path}`, {
+    method,
     headers: {
-      Accept: "application/vnd.github+json",
+      Accept: accept,
       Authorization: `Bearer ${token}`,
       "User-Agent": "skills",
       "X-GitHub-Api-Version": "2022-11-28",
+      ...(body === undefined ? {} : { "Content-Type": "application/json" }),
     },
-    signal: AbortSignal.timeout(10_000),
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeout),
   });
 
-  if (response.status === 401) {
-    return undefined;
-  }
-
   if (!response.ok) {
-    throw new Error(`github answered ${response.status} to ${path}`);
+    const detail = (await response.text().catch(() => "")).slice(0, 200);
+
+    throw new Error(
+      `github answered ${response.status} to ${method} ${path}: ${detail}`,
+      { cause: { status: response.status } },
+    );
   }
 
   return schema.parse(await response.json());
+};
+
+export const fetchGithub = async <Schema extends z.ZodType>(
+  request: GithubRequest<Schema>,
+): Promise<z.infer<Schema> | undefined> => {
+  try {
+    return await requestGithub(request);
+  } catch (error) {
+    if (readGithubStatus(error) === unauthorized) {
+      return undefined;
+    }
+
+    throw error;
+  }
 };

@@ -2,10 +2,13 @@
 
 import type { Question, ResendEntity, Setup } from "@skills/setup/parse-setup";
 import { validateAnswer } from "@skills/setup/validate-answer";
-import { type FormEvent, useId, useState } from "react";
+import { type FormEvent, useId, useRef, useState } from "react";
 import { ConnectStep } from "./connect-step";
+import type { ResendCreation } from "./create-resend-entities";
 import type { Connections } from "./get-connections";
+import type { PullRequestOpening } from "./open-pull-request";
 import styles from "./setup.module.css";
+import { SetupResult, type SetupRun } from "./setup-result";
 
 type Answers = Readonly<Record<string, string>>;
 
@@ -16,6 +19,12 @@ type SetupWizardProps = {
   readonly setup: Setup;
   readonly connections: Connections;
   readonly getConnectionsAction: () => Promise<Connections>;
+  readonly createResendEntitiesAction: (
+    answers: Answers,
+  ) => Promise<ResendCreation>;
+  readonly openPullRequestAction: (
+    repository: string,
+  ) => Promise<PullRequestOpening>;
   readonly onClose: () => void;
 };
 
@@ -32,7 +41,28 @@ type ReviewProps = {
   readonly setup: Setup;
   readonly answers: Answers;
   readonly repository: string | undefined;
+  readonly problem: string | undefined;
+  readonly isCreating: boolean;
   readonly onBack: () => void;
+  readonly onCreate: () => void;
+};
+
+const unsent = "the request didn't go through.";
+
+const failedCreation = (error: unknown): ResendCreation => {
+  console.error("[setup-wizard] failed to request the creation", {
+    error: error instanceof Error ? error.message : error,
+  });
+
+  return { status: "failed", error: `${unsent} try again.` };
+};
+
+const failedOpening = (error: unknown): PullRequestOpening => {
+  console.error("[setup-wizard] failed to request the pull request", {
+    error: error instanceof Error ? error.message : error,
+  });
+
+  return { status: "failed", error: unsent };
 };
 
 const showModal = (dialog: HTMLDialogElement | null) => {
@@ -45,12 +75,15 @@ const focusOnceShown = (element: HTMLElement | null) => {
   element?.focus();
 };
 
+const describeTiming = (delay: string | undefined): string =>
+  delay ? `${delay} after` : "when";
+
 const describeEntity = (entity: ResendEntity): Creation =>
   entity.kind === "template"
     ? { name: entity.template }
     : {
         name: entity.automation,
-        detail: `sends ${entity.send} when ${entity.trigger} fires`,
+        detail: `sends ${entity.send} ${describeTiming(entity.delay)} ${entity.trigger} fires. starts turned off.`,
       };
 
 const QuestionStep = ({
@@ -139,7 +172,15 @@ const QuestionStep = ({
   );
 };
 
-const Review = ({ setup, answers, repository, onBack }: ReviewProps) => (
+const Review = ({
+  setup,
+  answers,
+  repository,
+  problem,
+  isCreating,
+  onBack,
+  onCreate,
+}: ReviewProps) => (
   <>
     <section className={styles.section}>
       <h3 tabIndex={-1} ref={focusOnceShown} className={styles.heading}>
@@ -192,9 +233,29 @@ const Review = ({ setup, answers, repository, onBack }: ReviewProps) => (
       </section>
     ) : null}
 
+    {problem ? (
+      <p role="alert" className={styles.problem}>
+        {problem}
+      </p>
+    ) : null}
+
     <footer className={styles.footer}>
-      <button type="button" onClick={onBack} className={styles.back}>
+      <button
+        type="button"
+        aria-disabled={isCreating}
+        onClick={isCreating ? undefined : onBack}
+        className={styles.back}
+      >
         back
+      </button>
+
+      <button
+        type="button"
+        aria-disabled={isCreating}
+        onClick={onCreate}
+        className={styles.button}
+      >
+        {isCreating ? "creating\u2026" : "create"}
       </button>
     </footer>
   </>
@@ -205,6 +266,8 @@ export const SetupWizard = ({
   setup,
   connections: loadedConnections,
   getConnectionsAction,
+  createResendEntitiesAction,
+  openPullRequestAction,
   onClose,
 }: SetupWizardProps) => {
   const titleId = useId();
@@ -212,10 +275,91 @@ export const SetupWizard = ({
   const [answers, setAnswers] = useState<Answers>({});
   const [connections, setConnections] = useState(loadedConnections);
   const [repository, setRepository] = useState<string>();
+  const [run, setRun] = useState<SetupRun>();
+  const [problem, setProblem] = useState<string>();
+  const [isCreating, setIsCreating] = useState(false);
+  const isBusy = useRef(false);
   const { questions } = setup;
   const question: Question | undefined = questions[step - 1];
-  const back = () => setStep(step - 1);
+  const isReview = step > questions.length;
   const next = () => setStep(step + 1);
+
+  const back = () => {
+    setProblem(undefined);
+    setStep(step - 1);
+  };
+
+  const reconnect = async () => {
+    const fresh = await getConnectionsAction().catch(() => undefined);
+
+    if (fresh) {
+      setConnections(fresh);
+    }
+
+    setRun(undefined);
+    setStep(0);
+  };
+
+  const openPullRequest = async (entities: SetupRun["entities"]) => {
+    if (!setup.pr || !repository) {
+      setRun({ entities });
+
+      return;
+    }
+
+    setRun({ entities, pullRequest: { status: "opening" } });
+
+    const opening =
+      await openPullRequestAction(repository).catch(failedOpening);
+
+    if (opening.status === "disconnected") {
+      await reconnect();
+
+      return;
+    }
+
+    setRun({ entities, pullRequest: opening });
+  };
+
+  const create = async () => {
+    if (isBusy.current) {
+      return;
+    }
+
+    isBusy.current = true;
+    setProblem(undefined);
+    setIsCreating(true);
+
+    const creation: ResendCreation =
+      setup.resend.length > 0
+        ? await createResendEntitiesAction(answers).catch(failedCreation)
+        : { status: "created", entities: [] };
+
+    if (creation.status === "created") {
+      setIsCreating(false);
+      await openPullRequest(creation.entities);
+    } else if (creation.status === "disconnected") {
+      await reconnect();
+      setIsCreating(false);
+    } else {
+      setProblem(
+        creation.status === "refused" ? creation.problem : creation.error,
+      );
+      setIsCreating(false);
+    }
+
+    isBusy.current = false;
+  };
+
+  const retry = async () => {
+    if (isBusy.current || !run) {
+      return;
+    }
+
+    isBusy.current = true;
+    await openPullRequest(run.entities);
+    isBusy.current = false;
+  };
 
   return (
     <dialog
@@ -232,7 +376,9 @@ export const SetupWizard = ({
         <p className={styles.step}>
           {step === 0 ? "connect" : null}
           {question ? `${step} of ${questions.length}` : null}
-          {step > questions.length ? "review" : null}
+          {isReview && !run ? "review" : null}
+          {run?.pullRequest?.status === "opening" ? "creating" : null}
+          {run && run.pullRequest?.status !== "opening" ? "done" : null}
         </p>
       </header>
 
@@ -262,12 +408,24 @@ export const SetupWizard = ({
         />
       ) : null}
 
-      {step > questions.length ? (
+      {isReview && !run ? (
         <Review
           setup={setup}
           answers={answers}
           repository={repository}
+          problem={problem}
+          isCreating={isCreating}
           onBack={back}
+          onCreate={create}
+        />
+      ) : null}
+
+      {isReview && run ? (
+        <SetupResult
+          setup={setup}
+          run={run}
+          repository={repository}
+          onRetry={retry}
         />
       ) : null}
 

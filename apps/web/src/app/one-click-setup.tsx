@@ -1,8 +1,10 @@
 "use client";
 
 import { type FormEvent, useActionState, useId, useState } from "react";
+import type { ResendCreation } from "./create-resend-entities";
 import type { Connections } from "./get-connections";
 import type { SetupLoad } from "./load-setup";
+import type { PullRequestOpening } from "./open-pull-request";
 import styles from "./setup.module.css";
 import { SetupWizard } from "./setup-wizard";
 
@@ -10,6 +12,12 @@ type OneClickSetupProps = {
   readonly skill: string;
   readonly loadSetupAction: () => Promise<SetupLoad>;
   readonly getConnectionsAction: () => Promise<Connections>;
+  readonly createResendEntitiesAction: (
+    answers: Readonly<Record<string, string>>,
+  ) => Promise<ResendCreation>;
+  readonly openPullRequestAction: (
+    repository: string,
+  ) => Promise<PullRequestOpening>;
 };
 
 const failedRequest = (error: unknown): SetupLoad => {
@@ -24,6 +32,8 @@ export const OneClickSetup = ({
   skill,
   loadSetupAction,
   getConnectionsAction,
+  createResendEntitiesAction,
+  openPullRequestAction,
 }: OneClickSetupProps) => {
   const failureId = useId();
   const [load, read, isReading] = useActionState<SetupLoad | undefined>(
@@ -71,6 +81,8 @@ export const OneClickSetup = ({
           setup={loaded.setup}
           connections={loaded.connections}
           getConnectionsAction={getConnectionsAction}
+          createResendEntitiesAction={createResendEntitiesAction}
+          openPullRequestAction={openPullRequestAction}
           onClose={() => setClosedLoad(load)}
         />
       ) : null}

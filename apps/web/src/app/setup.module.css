@@ -23,7 +23,8 @@
   outline-offset: 2px;
 }
 
-.button[aria-disabled="true"] {
+.button[aria-disabled="true"],
+.back[aria-disabled="true"] {
   opacity: 0.6;
 }
 
@@ -143,7 +144,8 @@
 }
 
 .hint,
-.refusal {
+.refusal,
+.problem {
   margin: 8px 0 0;
   font-size: 13px;
 }
@@ -152,8 +154,14 @@
   color: var(--muted);
 }
 
-.refusal {
+.refusal,
+.problem {
   color: var(--critical);
+}
+
+.problem {
+  margin-top: 24px;
+  overflow-wrap: anywhere;
 }
 
 .footer {
@@ -209,6 +217,14 @@
 
 .detail {
   display: block;
+  overflow-wrap: anywhere;
+}
+
+.steps {
+  display: grid;
+  gap: 4px;
+  margin: 12px 0 0;
+  padding-left: 20px;
 }
 
 .answers dd {

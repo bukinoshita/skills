@@ -15,8 +15,12 @@ questions:
 
 resend:
   - template: welcome
+    subject: Welcome to {{product_name}}
+    html: welcome.html
   - automation: welcome
     trigger: user.signed_up
+    delay: 1 minute
     send: welcome
+    from: "{{product_name}} <{{from}}>"
 
 pr: fire user.signed_up where the app creates a user.
