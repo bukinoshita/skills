@@ -21,8 +21,11 @@ resend:
     delay: 1 minute
     send: welcome
     from: "{{product_name}} <{{from}}>"
-pr: fire user.signed_up where the app creates a user
+pr: fire user.signed_up where the app creates a user. if the app has no sign up, build it first
 `);
+
+const task =
+  "fire user.signed_up where the app creates a user. if the app has no sign up, build it first.";
 
 const onlyCode = parseSetup("pr: fix the readme.");
 
@@ -68,9 +71,7 @@ describe("describeAgentSetup", () => {
     expect(outcome).toContain(
       '- The automation "welcome" sends the email template "welcome" 1 minute after the event "user.signed_up" is sent. It stays turned off until the owner turns it on.',
     );
-    expect(outcome).toContain(
-      "- fire user.signed_up where the app creates a user.",
-    );
+    expect(outcome).toContain(`- ${task}`);
   });
 
   it("goes from the checks to the report, one numbered step at a time", () => {
@@ -84,10 +85,62 @@ describe("describeAgentSetup", () => {
     ]);
   });
 
+  it("gives the task before anything is created", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      `**The codebase.** The task of step 4 is: ${task}`,
+    );
+  });
+
+  it("changes and builds only in the codebase of the app of the task", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "You must be working in the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build.",
+    );
+  });
+
+  it("stops in a codebase that is not that app, even when the owner sent the agent there", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "A library, a command line tool, documentation, an empty folder or the code of the tool that serves this page is not that app, even when the owner sent you there. If you are not in that codebase, stop: the owner has to send this to the agent that works on it.",
+    );
+  });
+
+  it("asks the owner when it cannot tell which codebase it is in", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "If you cannot tell, ask the owner, and do not go on before they answer.",
+    );
+  });
+
   it("looks for the code of the task before anything is created", () => {
     expect(readStep(describeSetup(), "1. Check")).toContain(
-      "The task of step 4 is: fire user.signed_up where the app creates a user. Find the code that it names. If that code is not in this codebase, stop",
+      "In that codebase, look for the code that the task names, and change nothing yet.",
     );
+  });
+
+  it("counts the code that a library runs for the app as there", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "A library or a service that the project uses may run that code, such as an auth provider that creates the users. Then the code is there: the change goes where the project hears about it from the library, such as a hook, a callback or a webhook.",
+    );
+  });
+
+  it("stops when the code is missing and the task does not say to build it", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "If the code is not there and the task does not say to build it, stop: the owner has to send this to the agent that works on the codebase where it is.",
+    );
+  });
+
+  it("goes on when the code is missing and the task says to build it", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "If the task says to build it, go on: step 4 builds it.",
+    );
+  });
+
+  it("stops before anything is created when no server can send the event", () => {
+    expect(readStep(describeSetup(), "1. Check")).toContain(
+      "Look as well for code that runs on a server in that codebase. Step 4 sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop",
+    );
+  });
+
+  it("does not look for a server when the setup sends no event", () => {
+    expect(describeSetup(onlyCode, {})).not.toContain("on a server");
   });
 
   it("checks the access to resend before anything is created", () => {
@@ -245,11 +298,38 @@ describe("describeAgentSetup", () => {
   it("gives the task with how an application sends the event", () => {
     const change = readStep(describeSetup(), "4. Change the code");
 
-    expect(change).toContain(
-      "The task: fire user.signed_up where the app creates a user.",
-    );
+    expect(change).toContain(`The task: ${task}`);
     expect(change).toContain("POST https://api.resend.com/events/send");
     expect(change).toContain("Make sure first that they do not reach Resend");
+  });
+
+  it("builds what the task says to build with what the project already has", () => {
+    const change = readStep(describeSetup(), "4. Change the code");
+
+    expect(change).toContain(
+      "If the code that the task names is not there, and the task says to build it, build it first:\n- Build the smallest version that works: it does what the task needs from it, and nothing else.",
+    );
+    expect(change).toContain(
+      "Do not add a database, an auth provider or another service. When the project has no place to keep data, build it without one and say so in the pull request.",
+    );
+  });
+
+  it("sets up resend in the code of a project that does not use it yet", () => {
+    expect(readStep(describeSetup(), "4. Change the code")).toContain(
+      "When the project does not use Resend yet, set it up in the same change:\n- Send the HTTP request, so that the change adds no package.",
+    );
+  });
+
+  it("says first in the pull request what was built", () => {
+    expect(readStep(describeSetup(), "5. Open a pull request")).toContain(
+      "If you built something that was not there, say that first.",
+    );
+  });
+
+  it("reports what was built and what the owner has to set", () => {
+    expect(readStep(describeSetup(), "6. Report")).toContain(
+      "- The pull request: its link, or why there is none. Say what it built that was not there, and what has to be set where the app runs before it works.",
+    );
   });
 
   it("names the branch that one click setup opens", () => {
