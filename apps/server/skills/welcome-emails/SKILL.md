@@ -11,6 +11,8 @@ A welcome email has one job: get a new user to their first meaningful action, an
 
 Make decisions wherever context provides a good answer. Give the user control where multiple valid creative outcomes exist.
 
+When an interactive wizard is available, present each step through it and wait for the user's decision before continuing. Otherwise, follow the same steps in conversation.
+
 ## 1. Understand
 
 Read the codebase before asking questions.

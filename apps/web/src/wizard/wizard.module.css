@@ -1,0 +1,1138 @@
+/*
+  One grammar for every step.
+
+  Grid     12 columns, one gutter, the same page margin for header, content
+           and footer. Labels take the left columns; content spans the rest.
+  Type     three sizes and no more: display for the question, body for
+           everything read or edited, meta for whatever labels a value.
+  Color    two text colors, one hairline, two control fills. Color marks a
+           role, never decorates.
+  Rules    a hairline separates items and the type hangs from it. A heavy
+           rule marks the one that is selected. Nothing gets a box unless it
+           is something to grab.
+*/
+
+.wizard {
+  --background: light-dark(#f4f4f3, #111);
+  --surface: light-dark(#fff, #1c1c1c);
+  --foreground: light-dark(#161616, #f5f5f5);
+  --muted: light-dark(rgb(0 0 0 / 62%), rgb(255 255 255 / 58%));
+  --border: light-dark(rgb(0 0 0 / 12%), rgb(255 255 255 / 12%));
+  --control: light-dark(rgb(0 0 0 / 5%), rgb(255 255 255 / 6%));
+  --fill: light-dark(rgb(0 0 0 / 10%), rgb(255 255 255 / 12%));
+  --scrim: rgb(0 0 0 / 60%);
+
+  --text-display: 1.75rem;
+  --leading-display: 2rem;
+  --text-body: 0.875rem;
+  --leading-body: 1.25rem;
+  --text-meta: 0.75rem;
+  --leading-meta: 1rem;
+  /* mono has one job: literal values, like a number or a hex color. */
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-12: 48px;
+  --space-16: 64px;
+
+  --margin: var(--space-6);
+  --gutter: var(--space-6);
+  --max: 1280px;
+  /* the height of anything pressed, typed in, or dragged. */
+  --row: 40px;
+  --radius: 8px;
+  /* the radius of something nested 4px inside a rounded control. */
+  --radius-inner: 4px;
+  --fast: 150ms;
+  --slow: 250ms;
+
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  min-height: 100svh;
+  background: var(--background);
+  color: var(--foreground);
+  font-size: var(--text-body);
+  font-weight: 400;
+  line-height: var(--leading-body);
+}
+
+/* the grid */
+
+.header,
+.main,
+.footer {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  column-gap: var(--gutter);
+  padding-inline: max(
+    var(--margin),
+    calc((100% - var(--max)) / 2 + var(--margin))
+  );
+}
+
+.header {
+  align-items: center;
+  padding-block: var(--space-3);
+}
+
+.skill {
+  grid-column: span 2;
+  margin: 0;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* the steps start on the column where a step's labels start. */
+.nav {
+  grid-column: span 8;
+  overflow-x: auto;
+  /* it scrolls sideways on a phone; the bar itself would read as a rule. */
+  scrollbar-width: none;
+}
+
+.header > .link {
+  grid-column: span 2;
+  justify-self: end;
+}
+
+.steps {
+  display: flex;
+  gap: var(--space-6);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* where you are is medium, where you have been is full color, the rest waits. */
+.stepLink {
+  height: var(--row);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.stepLink[data-completed="true"],
+.stepLink:enabled:hover,
+.stepLink[aria-current="step"] {
+  color: var(--foreground);
+}
+
+.stepLink[aria-current="step"] {
+  font-weight: 500;
+}
+
+.stepLink:disabled {
+  opacity: 0.5;
+}
+
+.main {
+  align-content: start;
+  padding-block: var(--space-12) var(--space-16);
+}
+
+.main > *,
+.body > * {
+  grid-column: 1 / -1;
+}
+
+.title {
+  margin: 0;
+  font-size: var(--text-display);
+  font-weight: 500;
+  line-height: var(--leading-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+  outline: none;
+}
+
+.main > .description {
+  grid-column: span 8;
+  margin: var(--space-2) 0 0;
+  color: var(--muted);
+  text-wrap: pretty;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: subgrid;
+  margin-top: var(--space-8);
+  animation: appear var(--slow) ease-out both;
+  transition: opacity var(--fast);
+}
+
+.body[aria-busy="true"] {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.footer {
+  position: sticky;
+  bottom: 0;
+  align-items: center;
+  padding-block: var(--space-3);
+  border-top: 1px solid var(--border);
+  background: var(--background);
+}
+
+/* its own row at the top of the footer, so it is on screen wherever the page is scrolled. */
+.error {
+  display: flex;
+  grid-column: 1 / -1;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  color: var(--critical);
+  white-space: pre-line;
+}
+
+.footer > .link {
+  grid-row: 2;
+  grid-column: 1 / span 2;
+  justify-self: start;
+}
+
+.refine {
+  grid-row: 2;
+  grid-column: 3 / span 6;
+}
+
+.footer > .primary {
+  grid-row: 2;
+  grid-column: 9 / -1;
+  justify-self: end;
+}
+
+/* things to press and type in */
+
+/* one filled button per step. every other action is a quiet link. */
+.primary {
+  height: var(--row);
+  padding: 0 var(--space-4);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--foreground);
+  color: var(--background);
+  font: inherit;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: opacity var(--fast);
+}
+
+.primary:enabled:hover {
+  opacity: 0.85;
+}
+
+.primary:disabled {
+  opacity: 0.35;
+}
+
+.link {
+  height: var(--row);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  white-space: nowrap;
+}
+
+.link:hover {
+  color: var(--foreground);
+}
+
+.field {
+  box-sizing: border-box;
+  width: 100%;
+  height: var(--row);
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--control);
+  color: inherit;
+  font: inherit;
+}
+
+.field::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+.primary:focus-visible,
+.link:focus-visible,
+.stepLink:focus-visible,
+.field:focus-visible,
+.pad:focus-visible,
+.rowInput:focus-visible,
+.slider:has(:focus-visible),
+.segment:has(:focus-visible),
+.stop:has(:focus-visible),
+.colorDial:has(:focus-visible),
+.option:has(:focus-visible),
+.treatment:has(:focus-visible) {
+  outline: 2px solid var(--foreground);
+  outline-offset: 2px;
+}
+
+.note,
+.status,
+.rowLabel,
+.factLabel {
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: var(--leading-meta);
+}
+
+.visuallyHidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* waiting */
+
+.loading {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  color: var(--muted);
+}
+
+.loading::before,
+.status[data-status="in_progress"]::before {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: pulse 1.2s ease-in-out infinite;
+  content: "";
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.25;
+  }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+/*
+  Rows: a label in the left columns, its value in the rest. Review and editor
+  share them. A value reads as text until it is hovered or edited.
+*/
+
+.groups,
+.group,
+.rows,
+.row,
+.section,
+.controls,
+.workbench,
+.options,
+.items,
+.item,
+.approval,
+.summary,
+.summary > .fact {
+  display: grid;
+  grid-template-columns: subgrid;
+}
+
+.group,
+.rows,
+.row,
+.section,
+.item,
+.summary,
+.summary > .fact {
+  grid-column: 1 / -1;
+}
+
+.body > .groups,
+.body > .items,
+.body > .approval {
+  grid-column: span 8;
+}
+
+/* each group hangs from its rule. */
+.group {
+  padding-bottom: var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+.sectionTitle {
+  margin: 0;
+  padding: 10px 0;
+  font: inherit;
+  font-weight: 500;
+}
+
+.group > .sectionTitle {
+  grid-column: span 2;
+}
+
+.group > .rows {
+  grid-column: span 6;
+}
+
+.row {
+  align-items: start;
+  min-height: var(--row);
+}
+
+.rowLabel {
+  grid-column: span 2;
+  padding: var(--space-3) 0;
+}
+
+.rowValue {
+  display: flex;
+  grid-column: span 4;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.rowInput {
+  flex: 1;
+  min-width: 0;
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 10px var(--space-2);
+  border: 0;
+  border-radius: var(--radius);
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  resize: none;
+  field-sizing: content;
+}
+
+.rowInput:hover,
+.rowInput:focus-visible {
+  background: var(--control);
+}
+
+.rowInput:focus-visible {
+  outline-offset: 0;
+}
+
+.rowInput[data-mono="true"] {
+  font-family: var(--mono);
+}
+
+.swatch {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 14px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px var(--border);
+}
+
+.swatch + .rowInput {
+  margin-left: 0;
+  padding-left: 0;
+}
+
+/* the email and its controls: eight columns to look at, four to act in. */
+
+.workbench {
+  align-items: start;
+}
+
+/* the email stays in view while the controls beside it scroll. */
+.artifact {
+  position: sticky;
+  top: var(--space-4);
+  grid-column: span 8;
+  max-height: calc(100svh - 112px);
+  overflow-y: auto;
+}
+
+.controls {
+  grid-column: span 4;
+  align-content: start;
+  row-gap: var(--space-4);
+}
+
+.controls > * {
+  grid-column: 1 / -1;
+}
+
+.controls > .section {
+  border-top: 1px solid var(--border);
+}
+
+.section > * {
+  grid-column: 1 / -1;
+}
+
+.controls .rowLabel {
+  grid-column: span 1;
+}
+
+.controls .rowValue {
+  grid-column: span 3;
+}
+
+/* a paragraph has no visible label, so it takes the whole width. */
+.row[data-wide="true"] > .rowValue {
+  grid-column: 1 / -1;
+}
+
+.canvas {
+  display: block;
+  overflow: hidden;
+  border-radius: var(--radius);
+  transition: opacity var(--fast);
+}
+
+/* while the agent regenerates, the email waits and the dials stay live. */
+.body[data-tuning="true"] .canvas {
+  opacity: 0.5;
+}
+
+.frame,
+.thumbnail {
+  display: block;
+  width: 100%;
+  border: 0;
+}
+
+.thumbnail {
+  pointer-events: none;
+}
+
+/* how the email arrives: who, what, and the line an inbox shows after it. */
+.inbox {
+  display: flex;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-3);
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.inboxSender,
+.inboxSubject {
+  flex: none;
+}
+
+.inboxSender {
+  font-weight: 500;
+}
+
+.inboxPreview {
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+}
+
+/*
+  Options to compare. Each is a column hanging from a rule: a hairline for an
+  option, a heavy rule for the one that is picked. No tiles.
+*/
+
+.options {
+  row-gap: var(--space-8);
+}
+
+.option,
+.treatment {
+  display: flex;
+  flex-direction: column;
+  grid-column: span 4;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+  box-shadow: inset 0 1px 0 var(--border);
+  transition: box-shadow var(--fast);
+}
+
+.option:hover,
+.treatment:hover {
+  box-shadow: inset 0 1px 0 var(--muted);
+}
+
+.option:has(input:checked),
+.treatment:has(input:checked) {
+  box-shadow: inset 0 2px 0 var(--foreground);
+}
+
+.optionLabel {
+  display: flex;
+  flex-direction: column;
+  align-self: stretch;
+  gap: var(--space-3);
+  cursor: pointer;
+}
+
+.optionTitle {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-weight: 500;
+}
+
+/* the mark sits at the far end of the title: it confirms, it doesn't lead. */
+.mark {
+  box-sizing: border-box;
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-left: auto;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+}
+
+.optionLabel:has(input[type="checkbox"]) .mark {
+  border-radius: 2px;
+}
+
+.optionLabel:has(input:checked) .mark {
+  border-color: var(--foreground);
+  background: var(--foreground);
+}
+
+/* the option's own words. this is what gets compared. */
+.copy {
+  max-width: 65ch;
+  white-space: pre-line;
+  text-wrap: pretty;
+}
+
+.facts {
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-meta);
+  line-height: var(--leading-meta);
+}
+
+.fact {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.fact > :last-child {
+  margin: 0;
+}
+
+.factLabel {
+  flex: none;
+  width: 72px;
+}
+
+.treatment .canvas {
+  height: 420px;
+}
+
+.dialog {
+  box-sizing: border-box;
+  width: min(720px, calc(100vw - 32px));
+  max-height: calc(100svh - 32px);
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--foreground);
+  font: inherit;
+}
+
+.dialog::backdrop {
+  background: var(--scrim);
+}
+
+.dialogHeader {
+  position: sticky;
+  top: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+  background: var(--surface);
+}
+
+.dialogHeader > .sectionTitle {
+  padding: 0;
+}
+
+.dialogActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+}
+
+/*
+  Dials. The only filled rows on the page, so they read as the things to
+  grab. A label on the left, its value on the right, in mono.
+*/
+
+.dials {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.dialLabel {
+  color: var(--muted);
+}
+
+.dialValue {
+  font-family: var(--mono);
+}
+
+.dialHeader {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+/* dragging a dial should never select the words around it. */
+.radialStage,
+.pad,
+.slider,
+.segmented {
+  user-select: none;
+}
+
+/* the row is the track: it fills from the left as the value grows. */
+.slider {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: var(--row);
+  padding: 0 var(--space-3);
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--control);
+}
+
+.slider::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: calc(var(--portion) * 100%);
+  background: var(--fill);
+  content: "";
+}
+
+.slider > span {
+  position: relative;
+  pointer-events: none;
+}
+
+.sliderInput {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: ew-resize;
+  opacity: 0;
+}
+
+.segmented,
+.colorDial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: var(--row);
+  box-sizing: border-box;
+  padding: 0 var(--space-1) 0 var(--space-3);
+  border-radius: var(--radius);
+  background: var(--control);
+}
+
+.segments {
+  display: flex;
+}
+
+.segment {
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--muted);
+  cursor: pointer;
+  transition:
+    background var(--fast),
+    color var(--fast);
+}
+
+.segment:hover,
+.segment:has(:checked) {
+  color: var(--foreground);
+}
+
+.segment:has(:checked) {
+  background: var(--fill);
+}
+
+.radial,
+.padDial {
+  display: grid;
+  gap: var(--space-2);
+  padding: 10px var(--space-3) var(--space-3);
+  border-radius: var(--radius);
+  background: var(--control);
+}
+
+.radialStage {
+  position: relative;
+  height: 128px;
+}
+
+.knob {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: var(--fill);
+  cursor: grab;
+  rotate: calc(var(--angle) * 1deg);
+  translate: -50% -50%;
+  touch-action: none;
+  /* the turn shows where the notch came from and where it went. */
+  transition: rotate var(--slow) ease-out;
+}
+
+.knob:active {
+  cursor: grabbing;
+}
+
+/* the notch that points at the selected option. */
+.knob::after {
+  position: absolute;
+  top: 6px;
+  left: calc(50% - 1px);
+  width: 2px;
+  height: 14px;
+  border-radius: 1px;
+  background: var(--foreground);
+  content: "";
+}
+
+/* each option sits on a circle around the knob, anchored on the side that faces away from it. */
+.stop {
+  position: absolute;
+  top: calc(64px - var(--up) * 48px);
+  left: calc(50% + var(--across) * 48px);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-inner);
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: var(--leading-meta);
+  white-space: nowrap;
+  cursor: pointer;
+  translate: -50% -50%;
+  transition: color var(--fast);
+}
+
+.stop[data-side="left"] {
+  translate: -100% -50%;
+}
+
+.stop[data-side="right"] {
+  translate: 0 -50%;
+}
+
+.stop:hover,
+.stop:has(:checked) {
+  color: var(--foreground);
+}
+
+.pad {
+  position: relative;
+  height: 144px;
+  border-radius: var(--radius-inner);
+  background-image:
+    linear-gradient(var(--border) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border) 1px, transparent 1px);
+  background-position: center;
+  background-size: 25% 25%;
+  cursor: crosshair;
+  touch-action: none;
+}
+
+.padDot {
+  position: absolute;
+  bottom: clamp(8px, calc(var(--y) * 100%), calc(100% - 8px));
+  left: clamp(8px, calc(var(--x) * 100%), calc(100% - 8px));
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--foreground);
+  translate: -50% 50%;
+}
+
+.padEnd {
+  position: absolute;
+  color: var(--muted);
+  font-size: var(--text-meta);
+  line-height: var(--leading-meta);
+  pointer-events: none;
+}
+
+.padEnd[data-end="left"],
+.padEnd[data-end="right"] {
+  top: 50%;
+  translate: 0 -50%;
+}
+
+.padEnd[data-end="left"] {
+  left: var(--space-2);
+}
+
+.padEnd[data-end="right"] {
+  right: var(--space-2);
+}
+
+.padEnd[data-end="top"],
+.padEnd[data-end="bottom"] {
+  left: 50%;
+  translate: -50% 0;
+}
+
+.padEnd[data-end="top"] {
+  top: var(--space-2);
+}
+
+.padEnd[data-end="bottom"] {
+  bottom: var(--space-2);
+}
+
+.colorDial > .dialValue {
+  margin-left: auto;
+}
+
+.colorInput {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.colorInput::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+
+.colorInput::-webkit-color-swatch,
+.colorInput::-moz-color-swatch {
+  border: 0;
+  border-radius: var(--radius-inner);
+}
+
+/*
+  Checklist and approval use the same rows as review: the status or the
+  label in the left columns, what it is about in the rest.
+*/
+
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.item {
+  padding: 10px 0 var(--space-4);
+  border-top: 1px solid var(--border);
+}
+
+/* the word is the status. done is full color; failed is the only one in color. */
+.status {
+  display: flex;
+  grid-column: span 2;
+  align-items: center;
+  align-self: start;
+  gap: var(--space-2);
+  padding-top: 2px;
+}
+
+.status[data-status="completed"],
+.status[data-status="in_progress"],
+.status[data-status="requires_input"] {
+  color: var(--foreground);
+}
+
+.status[data-status="failed"],
+.result[data-status="failed"] {
+  color: var(--critical);
+}
+
+.itemBody {
+  grid-column: span 6;
+}
+
+.itemTitle {
+  margin: 0;
+  font-weight: 500;
+}
+
+.itemDetail {
+  margin: 0;
+  color: var(--muted);
+}
+
+.itemInput {
+  display: grid;
+  gap: var(--space-2);
+  max-width: 360px;
+  margin-top: var(--space-3);
+}
+
+.summary {
+  margin: 0;
+}
+
+.summary > .fact {
+  column-gap: var(--gutter);
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+.summary .factLabel {
+  grid-column: span 2;
+  width: auto;
+  padding-top: 2px;
+}
+
+.summary .fact > :last-child {
+  grid-column: span 6;
+}
+
+.approval > * {
+  grid-column: 1 / -1;
+}
+
+.decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-6);
+  margin-top: var(--space-6);
+}
+
+.result {
+  margin: var(--space-6) 0 0;
+  font-weight: 500;
+}
+
+/* small screens: four columns, labels above their values. */
+
+@media (max-width: 900px) {
+  .wizard {
+    --margin: var(--space-4);
+    --gutter: var(--space-4);
+  }
+
+  .header,
+  .main,
+  .footer {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .nav {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .main {
+    padding-block: var(--space-8) var(--space-12);
+  }
+
+  .main > .description,
+  .body > .groups,
+  .body > .items,
+  .body > .approval,
+  .group > .sectionTitle,
+  .group > .rows,
+  .rowLabel,
+  .rowValue,
+  .artifact,
+  .controls,
+  .option,
+  .treatment {
+    grid-column: 1 / -1;
+  }
+
+  .rowLabel {
+    padding-bottom: 0;
+  }
+
+  .artifact {
+    position: static;
+    max-height: none;
+  }
+
+  .controls {
+    margin-top: var(--space-6);
+  }
+
+  .controls .rowLabel {
+    grid-column: span 1;
+    padding-bottom: var(--space-3);
+  }
+
+  .status,
+  .summary .factLabel {
+    grid-column: span 1;
+  }
+
+  .itemBody,
+  .summary .fact > :last-child {
+    grid-column: span 3;
+  }
+
+  .footer {
+    row-gap: var(--space-2);
+  }
+
+  .refine {
+    grid-row: 2;
+    grid-column: 1 / -1;
+  }
+
+  .footer > .link {
+    grid-row: 3;
+    grid-column: 1 / span 1;
+  }
+
+  .footer > .primary {
+    grid-row: 3;
+    grid-column: 2 / -1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .loading::before,
+  .status::before,
+  .body {
+    animation: none;
+  }
+
+  .body,
+  .knob,
+  .canvas,
+  .primary {
+    transition: none;
+  }
+}

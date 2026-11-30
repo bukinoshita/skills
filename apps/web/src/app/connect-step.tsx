@@ -19,7 +19,7 @@ type ConnectStepProps = {
   readonly getConnectionsAction: () => Promise<Connections>;
   readonly onConnections: (connections: Connections) => void;
   readonly onRepository: (repository: string) => void;
-  readonly onNext: () => void;
+  readonly onNext: (repository: string | undefined) => void;
 };
 
 type ConnectButtonProps = {
@@ -166,7 +166,7 @@ export const ConnectStep = ({
       onRepository(chosen);
     }
 
-    onNext();
+    onNext(chosen);
   };
 
   return (
