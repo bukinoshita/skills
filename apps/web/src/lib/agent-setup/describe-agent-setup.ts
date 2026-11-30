@@ -1,4 +1,5 @@
 import type { Question, ResendEntity, Setup } from "@skills/setup/parse-setup";
+import { buildRules, libraryCode } from "@/lib/agent/missing-code";
 import { buildResendAutomation } from "@/lib/resend/build-resend-automation";
 import {
   describeResendAutomations,
@@ -199,7 +200,14 @@ const describeCheck = (plan: Plan): readonly string[] => {
   return [
     ...(task
       ? [
-          `**The codebase.** The task of step ${at("change")} is: ${task} Find the code that it names. If that code is not in this codebase, stop: the owner has to send this to the agent that works on the codebase where it is.`,
+          `**The codebase.** The task of step ${at("change")} is: ${task}`,
+          "You must be working in the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty folder or the code of the tool that serves this page is not that app, even when the owner sent you there. If you are not in that codebase, stop: the owner has to send this to the agent that works on it. If you cannot tell, ask the owner, and do not go on before they answer.",
+          `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, stop: the owner has to send this to the agent that works on the codebase where it is. If the task says to build it, go on: step ${at("change")} builds it.`,
+          ...(automations.length > 0
+            ? [
+                `Look as well for code that runs on a server in that codebase. Step ${at("change")} sends the event from there, with an API key that must never be in a browser or on a device. If the codebase has no code on a server, stop: the event has nowhere safe to be sent from, and a server is the owner's to add.`,
+              ]
+            : []),
         ]
       : []),
     ...(!task && questions.length > 0
@@ -322,12 +330,13 @@ const describeCreate = (plan: Plan): readonly string[] => [
 
 const describeChange = ({ task, automations }: Plan): readonly string[] => [
   ...(task ? [`The task: ${task}`] : []),
+  `If the code that the task names is not there, and the task says to build it, build it first:\n${buildRules}`,
   ...(automations.length > 0 ? [eventSending] : []),
   "Rules for the change:",
   [
     "- If the change is already there, change nothing and say so.",
     "- Follow the conventions of the code around the change, and the instructions this project has for agents.",
-    "- Change as little as possible. No refactors, no formatting changes, no new dependency when the project can already do the job.",
+    "- Change as little as the task allows. No refactors, no formatting changes, no new dependency when the project can already do the job.",
     "- If the change needs a new environment variable and the project documents its variables, such as in `.env.example`, add it there.",
     `- Run the checks of the project that cover the change.${automations.length > 0 ? " Make sure first that they do not reach Resend: where a test runs the changed code, replace the network in it, with the tools the tests already use." : ""}`,
   ].join("\n"),
@@ -338,7 +347,7 @@ const describePullRequest = ({ skill }: Plan): readonly string[] => [
   [
     "- If a pull request for this task is already open, do not open another one.",
     "- Title: short, written the way the recent commits of the repository are written.",
-    "- Description: what changed and in which file, what the reviewer has to set before it works, and how to try it. A few short lines.",
+    "- Description: what changed and in which file, what the reviewer has to set before it works, and how to try it. If you built something that was not there, say that first. A few short lines.",
     "- If you cannot open a pull request, leave the change on the branch, and give the title and the description in your report.",
   ].join("\n"),
 ];
@@ -377,7 +386,11 @@ const describeReport = (plan: Plan): readonly string[] => {
             `- What is in Resend now. For each thing of step ${at("create")}: created, already there, or not done and why. Link ${join(links)}.`,
           ]
         : []),
-      ...(task ? ["- The pull request: its link, or why there is none."] : []),
+      ...(task
+        ? [
+            "- The pull request: its link, or why there is none. Say what it built that was not there, and what has to be set where the app runs before it works.",
+          ]
+        : []),
       ...(left.length > 0
         ? [
             "- What is left for them to do, in this order:",

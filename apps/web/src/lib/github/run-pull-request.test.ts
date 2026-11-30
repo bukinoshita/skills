@@ -204,6 +204,16 @@ const silence = () => {
   spyOn(console, "error").mockImplementation(() => {});
 };
 
+const readInstructions = async (): Promise<string> => {
+  silence();
+  startGithub();
+  const model = startModel(change);
+
+  await run(model);
+
+  return JSON.stringify(model.doGenerateCalls[0]?.prompt);
+};
+
 afterEach(() => {
   spyOn(globalThis, "fetch").mockRestore();
   spyOn(console, "info").mockRestore();
@@ -281,6 +291,38 @@ describe("runPullRequest", () => {
     expect(JSON.stringify(model.doGenerateCalls[0]?.prompt)).toContain(
       "- add sign in",
     );
+  });
+
+  it("tells the agent to build what the task says to build, with what the project has", async () => {
+    const instructions = await readInstructions();
+
+    expect(instructions).toContain(
+      "If the task says to build it, build it first, then do the rest of the task.",
+    );
+    expect(instructions).toContain(
+      "Do not add a database, an auth provider or another service.",
+    );
+  });
+
+  it("tells the agent to build nothing outside the codebase of an app", async () => {
+    expect(await readInstructions()).toContain(
+      "The repository is not the codebase of the app the task is about. A library, a command line tool, documentation or configuration is not one. Build nothing in it, even when the task says to build what is not there.",
+    );
+  });
+
+  it("tells the agent not to invent code that the task does not say to build", async () => {
+    expect(await readInstructions()).toContain(
+      "The code the task names is not there, and the task does not say to build it. Do not invent it.",
+    );
+  });
+
+  it("tells the agent that it cannot install a package or run the code", async () => {
+    const instructions = await readInstructions();
+
+    expect(instructions).toContain(
+      "You cannot install a package or update a lockfile. Add no dependency and change no version",
+    );
+    expect(instructions).toContain("Say that the change has not been run.");
   });
 
   it("lists the files the agent can read, without the ones it cannot", async () => {
@@ -417,6 +459,34 @@ describe("runPullRequest", () => {
           mode: "100644",
           content: "export {};\n",
         },
+      ],
+    });
+  });
+
+  it("commits every file of a change that builds what was missing", async () => {
+    silence();
+    const github = startGithub();
+
+    await run(
+      startModel([
+        [
+          "writeFile",
+          { path: "src/auth/sign-up-page.ts", content: "export {};\n" },
+        ],
+        [
+          "writeFile",
+          { path: "src/lib/send-event.ts", content: "export {};\n" },
+        ],
+        ["editFile", edit],
+        ["openPullRequest", { title: "add sign up", description: "built it." }],
+      ]),
+    );
+
+    expect(github.find("POST", `${repo}/git/trees`)?.body).toMatchObject({
+      tree: [
+        { path: "src/auth/sign-up-page.ts", mode: "100644" },
+        { path: "src/lib/send-event.ts", mode: "100644" },
+        { path: "src/auth/sign-up.ts", mode: "100755" },
       ],
     });
   });
