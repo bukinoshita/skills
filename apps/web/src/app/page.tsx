@@ -1,3 +1,4 @@
+import { getConnections } from "./get-connections";
 import { loadSetup } from "./load-setup";
 import { OneClickSetup } from "./one-click-setup";
 import styles from "./page.module.css";
@@ -9,6 +10,7 @@ const Page = () => (
     <OneClickSetup
       skill={skill}
       loadSetupAction={loadSetup.bind(null, skill)}
+      getConnectionsAction={getConnections}
     />
   </main>
 );
