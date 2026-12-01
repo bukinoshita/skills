@@ -23,9 +23,9 @@ describe("buildAgentPrompt", () => {
     );
   });
 
-  it("leaves it to the agent to get its access to github and resend", () => {
+  it("has the agent start the connections, and ask which repository to use", () => {
     expect(build()).toContain(
-      "It first connects you to GitHub and to Resend: get that access yourself, and come to me only for what you cannot do without me.",
+      "It first connects you to GitHub, with its own GitHub app, and to Resend: start that yourself, then ask me to approve it and which repository to use.",
     );
   });
 

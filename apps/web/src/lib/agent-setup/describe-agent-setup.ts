@@ -1,6 +1,6 @@
 import type { Question, ResendEntity, Setup } from "@skills/setup/parse-setup";
 import { buildRules, libraryCode } from "@/lib/agent/missing-code";
-import type { GithubUrls } from "@/lib/github/get-github-urls";
+import type { GithubApp } from "@/lib/github/get-github-app";
 import { buildResendAutomation } from "@/lib/resend/build-resend-automation";
 import {
   describeResendAutomations,
@@ -10,14 +10,21 @@ import { emailEntities } from "@/lib/resend/escape-email-text";
 import { sendingStatuses } from "@/lib/resend/find-sender-problem";
 import type { ResendUrls } from "@/lib/resend/get-resend-urls";
 import { listEmails } from "@/lib/skills/read-emails";
+import { needsGithub } from "./needs-github";
 
 export type AgentEmail = Readonly<{ url: string; sha256: string }>;
+
+// What an agent may know of the GitHub app: never its secret.
+export type AgentGithubApp = Pick<
+  GithubApp,
+  "url" | "apiUrl" | "slug" | "clientId"
+>;
 
 type AgentSetup = Readonly<{
   skill: string;
   setup: Setup;
   resend: ResendUrls;
-  github: GithubUrls;
+  github?: AgentGithubApp;
   setupUrl: string;
   emails: Readonly<Record<string, AgentEmail>>;
 }>;
@@ -46,7 +53,7 @@ type Plan = Readonly<{
   usesResend: boolean;
   usesGithub: boolean;
   resend: ResendUrls;
-  github: GithubUrls;
+  github: AgentGithubApp | undefined;
   setupUrl: string;
   at: (step: Step) => number;
 }>;
@@ -56,6 +63,8 @@ type Uses = Pick<Plan, "usesResend" | "usesGithub">;
 const mcpGuide = "https://resend.com/docs/mcp-server";
 
 const mcpServer = "https://mcp.resend.com/mcp";
+
+const deviceGrant = "urn:ietf:params:oauth:grant-type:device_code";
 
 const titles = {
   check: "Check before you create anything",
@@ -185,31 +194,50 @@ const describeRules = ({
 
 const describeGithub = ({
   task,
-  usesGithub,
   github,
   setupUrl,
   at,
-}: Plan): readonly string[] =>
-  usesGithub
-    ? [
-        `**GitHub.** The code of the owner's app is in a repository on GitHub, at \`${github.url}\`. ${task ? "You need to read it, to push a branch to it and to open a pull request in it" : `You need to read it: the values of step ${at("values")} come from it`}. Any of these gives you that access: a connector or an MCP server for GitHub that is connected to you, the GitHub CLI when \`gh\` is signed in, or git with the credentials of this machine.`,
-        "If you have none of them, or yours cannot reach the repository, get the access: ask the place you run in for access to it, connect a connector or an MCP server for GitHub, or sign in with `gh auth login`.",
-        "Then find the repository:",
-        [
-          "- If the owner named it, it is that one.",
-          "- If you are in a checkout of what looks like the app, it is the repository of that checkout: its remotes name it.",
-          "- Otherwise ask the owner which repository holds the app. List the ones that you can see on GitHub, and say which one you think it is. Do not choose for them, and do not go on before they answer.",
-        ].join("\n"),
-        "The folder you are in is not the codebase, unless it is a checkout of that repository. When it is not, its files stay as they are, whatever they hold: do not use them for this setup, and do not change them.",
-        "Then get to the code:",
-        [
-          "- If you are in a checkout of the repository, work there.",
-          "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
-          "- If you cannot run git but your tools for GitHub can read and change a repository, use them on it.",
-        ].join("\n"),
-        `If you cannot read the repository, even with the owner, stop. Tell them the exact failure. GitHub answers the same way for a repository that does not exist and for one that you may not see: say so. Do not work in another codebase instead. They can also do the whole setup in the browser, without you: ${setupUrl}`,
-      ]
-    : [];
+}: Plan): readonly string[] => {
+  if (!github) {
+    return [];
+  }
+
+  const { url, apiUrl, slug, clientId } = github;
+
+  return [
+    `**GitHub.** The code of the owner's app is in a repository on GitHub. You reach it through \`${slug}\`, the GitHub app of this setup. The owner signs in to it and chooses the repository, and the app lets you ${task ? "read that repository, push a branch to it and open a pull request in it" : `read that repository: the values of step ${at("values")} come from it`}. Use no other access to GitHub for this setup, even when you have one.`,
+    "First sign the owner in. You start it, and they approve it:",
+    [
+      `1. \`POST ${url}/login/device/code\` with the form field \`client_id=${clientId}\` and the header \`Accept: application/json\`. The answer has a \`device_code\`, a \`user_code\`, a \`verification_uri\`, an \`interval\` and \`expires_in\`. Keep the \`device_code\` to yourself.`,
+      `2. Ask the owner to open the \`verification_uri\` and to enter the \`user_code\` there. GitHub then asks them to authorize \`${slug}\`. The code is not a secret, and it is good for \`expires_in\` seconds.`,
+      `3. \`POST ${url}/login/oauth/access_token\` with the form fields \`client_id=${clientId}\`, \`device_code=<the device_code>\` and \`grant_type=${deviceGrant}\`, and the same header. Send it when the owner says that it is done, or every \`interval\` seconds while you wait for them. The answer has the \`access_token\` of the owner for the app. Write that answer to a file that only you can read, without showing it.`,
+    ].join("\n"),
+    "An `error` in an answer says what happened:",
+    [
+      "- `authorization_pending`: the owner has not entered the code yet. Ask them.",
+      "- `slow_down`: you asked too soon. Wait 5 seconds more between two requests.",
+      "- `expired_token`: the code is too old. Start again at 1.",
+      "- `access_denied`: the owner refused. Stop.",
+      `- \`device_flow_disabled\`: the app does not let an agent sign in yet. Stop, and tell the owner: the people who run ${setupUrl} have to turn on "Enable Device Flow" in the settings of the GitHub app.`,
+      "- Any other one: stop, and tell the owner the error as GitHub wrote it.",
+    ].join("\n"),
+    "The token is a secret, and so is the rest of that file. Keep the file outside the repository, and delete it when the setup is done or when you stop. Never show the token, and never write it in the chat, in a commit, in a log or in the address of a git remote. Read it inside the commands that use it: the API of GitHub takes it in the header `Authorization: Bearer <token>`, and git takes it from a credential helper, as the password of the user `x-access-token`. It stops working after some hours: if GitHub answers 401 by then, sign in again.",
+    "Then list the repositories that the owner gave the app:",
+    [
+      `- \`GET ${apiUrl}/user/installations\` lists the accounts where the app is installed.`,
+      `- For each one, \`GET ${apiUrl}/user/installations/<id>/repositories?per_page=100\` lists its repositories. Read the next page while a page is full.`,
+    ].join("\n"),
+    `If the list is empty, or the owner says that their repository is not in it, the app is not installed on that repository. Ask the owner to add it at ${url}/apps/${slug}/installations/new, wait for them, then list again.`,
+    "Then ask the owner which repository to use, and show them the list. If you have a reason to think that it is one of them, say which. Do not choose for them, not even when the list has one repository or when you are in a checkout of one, and do not go on before they answer. Only when they already named a repository of the list is it that one.",
+    "Then get to the code:",
+    [
+      "- If you are in a checkout of the repository that the owner chose, work there.",
+      `- If you are not, clone it from \`${url}/<owner>/<name>.git\` and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.`,
+    ].join("\n"),
+    "The folder you were started in is not the codebase, unless it is a checkout of that repository. When it is not, its files stay as they are, whatever they hold: do not use them for this setup, and do not change them.",
+    `If GitHub refuses the sign-in or the repository, even with the owner, stop. Tell them the exact failure, without the token. Do not work in another codebase instead. They can also do the whole setup in the browser, without you: ${setupUrl}`,
+  ];
+};
 
 const describeAccess = ({
   usesResend,
@@ -253,10 +281,18 @@ const describeConnect = (plan: Plan): readonly string[] => {
   return [
     `This setup is done with your access to ${accounts}. Getting that access is your job, and it comes first.`,
     [
-      "- Use the access you already have.",
-      "- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.",
-      `- Ask the owner only for what you cannot do without them, such as ${join(["approving a request", "signing in in their browser", ...(usesGithub ? ["naming the repository"] : [])], "or")}. Go through this whole step first, as far as you can without them, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.`,
-      "- Never ask for a password, a key or a token in the chat, and never create an API key or an access token yourself.",
+      ...(usesGithub
+        ? [
+            "- GitHub goes through the GitHub app of this setup. You start its sign-in, and the owner approves it and chooses the repository.",
+          ]
+        : []),
+      ...(usesResend
+        ? [
+            "- Resend goes through the access you already have. When you have none, you connect the Resend MCP server.",
+          ]
+        : []),
+      "- Ask the owner only for what you cannot do without them. When you need several things from them at the same moment, ask for all of them in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.",
+      "- Never ask for a password, a key or a token in the chat, and never create an API key.",
     ].join("\n"),
     ...describeGithub(plan),
     ...describeAccess(plan),
@@ -292,13 +328,13 @@ const describeEmails = ({ emails }: Plan): readonly string[] =>
 
 const describeCheck = (plan: Plan): readonly string[] => {
   const { questions, automations, task, at } = plan;
-  const again = `start again from step ${at("connect")} with their answer`;
+  const again = `go back to the list of step ${at("connect")} with their answer`;
 
   return [
     ...(task
       ? [
           `**The codebase.** The task of step ${at("change")} is: ${task}`,
-          `The repository of step ${at("connect")} must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even when the owner named it. If it is not that app, tell the owner what it is, ask them which repository holds the app, and ${again}. If you cannot tell, ask the owner, and do not go on before they answer.`,
+          `The repository of step ${at("connect")} must be the codebase of the app that the task is about. The change is made there and nowhere else, and so is whatever the task says to build. A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If it is not that app, tell the owner what it is, ask them which repository holds the app, and ${again}. If you cannot tell, ask the owner, and do not go on before they answer.`,
           `In that codebase, look for the code that the task names, and change nothing yet. ${libraryCode} If the code is not there and the task does not say to build it, tell the owner, ask them which repository holds it, and ${again}. If the task says to build it, go on: step ${at("change")} builds it.`,
           ...(automations.length > 0
             ? [
@@ -439,8 +475,17 @@ const describeChange = ({ task, automations }: Plan): readonly string[] => [
   ].join("\n"),
 ];
 
-const describePullRequest = ({ skill }: Plan): readonly string[] => [
+const describePullRequest = ({
+  skill,
+  github,
+  at,
+}: Plan): readonly string[] => [
   `Follow the rules you already have for branches, commits and pull requests. If you have none, commit the change to a new branch named \`skills/${skill}\` and open a pull request to the default branch.`,
+  ...(github
+    ? [
+        `Push the branch to \`${github.url}/<owner>/<name>.git\` and open the pull request, both with the token of step ${at("connect")}: \`POST ${github.apiUrl}/repos/<owner>/<name>/pulls\` with a \`title\`, the \`head\` branch, the \`base\` branch and a \`body\` opens it.`,
+      ]
+    : []),
   [
     "- If a pull request for this task is already open, do not open another one.",
     "- Title: short, written the way the recent commits of the repository are written.",
@@ -475,12 +520,17 @@ const describeReport = (plan: Plan): readonly string[] => {
   ];
 
   return [
+    ...(usesGithub
+      ? [
+          "Delete the file of the GitHub token first, if it is still there: nothing needs it anymore.",
+        ]
+      : []),
     "Tell the owner, briefly:",
     [
       ...(questions.length > 0 ? ["- The values you used."] : []),
       ...(usesGithub
         ? [
-            "- The repository, the access to GitHub you used, and where you worked: the checkout you were in, or a new clone and its folder.",
+            "- The repository that the owner chose, and where you worked: the checkout you were in, or a new clone and its folder.",
           ]
         : []),
       ...(links.length > 0
@@ -501,7 +551,7 @@ const describeReport = (plan: Plan): readonly string[] => {
           ]
         : []),
     ].join("\n"),
-    "If you stopped before the end, tell them this instead: what stopped you, in the words of the failure when there is one, and never with the key; what you had already created or changed, if anything; and what they have to do. It is safe to follow this page again afterwards.",
+    `If you stopped before the end, tell them this instead: what stopped you, in the words of the failure when there is one, and never with ${usesGithub ? "a key or a token" : "the key"}; what you had already created or changed, if anything; and what they have to do. It is safe to follow this page again afterwards.`,
   ];
 };
 
@@ -552,15 +602,19 @@ export const describeAgentSetup = ({
     ),
     task: setup.pr ? close(setup.pr.trim()) : undefined,
     usesResend: setup.resend.length > 0,
-    usesGithub: Boolean(setup.pr) || setup.questions.length > 0,
+    usesGithub: needsGithub(setup),
     resend,
-    github,
+    github: needsGithub(setup) ? github : undefined,
     setupUrl,
     at: (step) => steps.indexOf(step) + 1,
   };
 
   if (plan.emails.length !== files.length) {
     throw new Error("an email of the setup was not read");
+  }
+
+  if (plan.usesGithub && !plan.github) {
+    throw new Error("the github app of the setup was not given");
   }
 
   return `${[

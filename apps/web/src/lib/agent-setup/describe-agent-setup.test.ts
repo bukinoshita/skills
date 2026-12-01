@@ -51,15 +51,21 @@ const emails: Readonly<Record<string, AgentEmail>> = {
   },
 };
 
+const site = {
+  skill: "welcome-emails",
+  resend: { url: "https://resend.test", apiUrl: "https://api.resend.test" },
+  setupUrl: "https://skills.test/",
+};
+
+const github = {
+  url: "https://github.test",
+  apiUrl: "https://api.github.test",
+  slug: "skills-test",
+  clientId: "Iv1.test",
+};
+
 const describeSetup = (setup = welcome, read = emails): string =>
-  describeAgentSetup({
-    skill: "welcome-emails",
-    setup,
-    resend: { url: "https://resend.test", apiUrl: "https://api.resend.test" },
-    github: { url: "https://github.test", apiUrl: "https://api.github.test" },
-    setupUrl: "https://skills.test/",
-    emails: read,
-  });
+  describeAgentSetup({ ...site, setup, emails: read, github });
 
 const listSteps = (page: string): readonly string[] =>
   [...page.matchAll(/^## (\d+\. .+)$/gm)].map(([, title]) => title);
@@ -116,73 +122,111 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("has the agent connect what is missing itself", () => {
+  it("says where each access comes from", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- Use the access you already have.\n- Connect what is missing, with what the place you run in offers: a connector, an MCP server, a request for access, a sign-in on the command line. Start it yourself.",
+      "- GitHub goes through the GitHub app of this setup. You start its sign-in, and the owner approves it and chooses the repository.\n- Resend goes through the access you already have. When you have none, you connect the Resend MCP server.",
     );
   });
 
-  it("asks the owner once, for what the agent cannot do without them, and goes on", () => {
+  it("asks the owner only for what the agent cannot do without them, and goes on", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- Ask the owner only for what you cannot do without them, such as approving a request, signing in in their browser or naming the repository. Go through this whole step first, as far as you can without them, then ask for all of it in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.",
-    );
-    expect(readStep(describeSetup(onlyResend), "1. Connect")).toContain(
-      "such as approving a request or signing in in their browser. Go through this whole step first",
+      "- Ask the owner only for what you cannot do without them. When you need several things from them at the same moment, ask for all of them in one message. Tell them exactly what to do, wait for them, then go on: needing them here is not a failed check.",
     );
   });
 
-  it("takes no secret through the chat, and creates none", () => {
+  it("takes no secret through the chat, and creates no key", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- Never ask for a password, a key or a token in the chat, and never create an API key or an access token yourself.",
+      "- Never ask for a password, a key or a token in the chat, and never create an API key.",
     );
   });
 
-  it("says what the access to github is for, and what gives it", () => {
+  it("reaches github through the github app of the setup, and through nothing else", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "**GitHub.** The code of the owner's app is in a repository on GitHub, at `https://github.test`. You need to read it, to push a branch to it and to open a pull request in it. Any of these gives you that access: a connector or an MCP server for GitHub that is connected to you, the GitHub CLI when `gh` is signed in, or git with the credentials of this machine.",
+      "**GitHub.** The code of the owner's app is in a repository on GitHub. You reach it through `skills-test`, the GitHub app of this setup. The owner signs in to it and chooses the repository, and the app lets you read that repository, push a branch to it and open a pull request in it. Use no other access to GitHub for this setup, even when you have one.",
     );
   });
 
-  it("has the agent get the access to github that it does not have", () => {
+  it("starts the sign-in of the app for the owner to approve", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "If you have none of them, or yours cannot reach the repository, get the access: ask the place you run in for access to it, connect a connector or an MCP server for GitHub, or sign in with `gh auth login`.",
+      "First sign the owner in. You start it, and they approve it:\n\n1. `POST https://github.test/login/device/code` with the form field `client_id=Iv1.test` and the header `Accept: application/json`. The answer has a `device_code`, a `user_code`, a `verification_uri`, an `interval` and `expires_in`. Keep the `device_code` to yourself.\n2. Ask the owner to open the `verification_uri` and to enter the `user_code` there. GitHub then asks them to authorize `skills-test`. The code is not a secret, and it is good for `expires_in` seconds.\n3. `POST https://github.test/login/oauth/access_token` with the form fields `client_id=Iv1.test`, `device_code=<the device_code>` and `grant_type=urn:ietf:params:oauth:grant-type:device_code`, and the same header. Send it when the owner says that it is done, or every `interval` seconds while you wait for them. The answer has the `access_token` of the owner for the app. Write that answer to a file that only you can read, without showing it.",
     );
   });
 
-  it("finds the repository on github, and asks the owner when it cannot tell", () => {
+  it("says what each answer of the sign-in means", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "Then find the repository:\n\n- If the owner named it, it is that one.\n- If you are in a checkout of what looks like the app, it is the repository of that checkout: its remotes name it.\n- Otherwise ask the owner which repository holds the app. List the ones that you can see on GitHub, and say which one you think it is. Do not choose for them, and do not go on before they answer.",
+      '- `authorization_pending`: the owner has not entered the code yet. Ask them.\n- `slow_down`: you asked too soon. Wait 5 seconds more between two requests.\n- `expired_token`: the code is too old. Start again at 1.\n- `access_denied`: the owner refused. Stop.\n- `device_flow_disabled`: the app does not let an agent sign in yet. Stop, and tell the owner: the people who run https://skills.test/ have to turn on "Enable Device Flow" in the settings of the GitHub app.\n- Any other one: stop, and tell the owner the error as GitHub wrote it.',
     );
   });
 
-  it("does not take the folder the agent is in for the codebase", () => {
+  it("keeps the token of github out of the chat, the commits and the remotes", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "The folder you are in is not the codebase, unless it is a checkout of that repository. When it is not, its files stay as they are, whatever they hold: do not use them for this setup, and do not change them.",
+      "The token is a secret, and so is the rest of that file. Keep the file outside the repository, and delete it when the setup is done or when you stop. Never show the token, and never write it in the chat, in a commit, in a log or in the address of a git remote. Read it inside the commands that use it: the API of GitHub takes it in the header `Authorization: Bearer <token>`, and git takes it from a credential helper, as the password of the user `x-access-token`. It stops working after some hours: if GitHub answers 401 by then, sign in again.",
     );
   });
 
-  it("works in the checkout when the agent is already in the repository", () => {
+  it("never gives the secret of the github app to the agent", () => {
+    const app = {
+      url: "https://github.test",
+      apiUrl: "https://api.github.test",
+      slug: "skills-test",
+      clientId: "Iv1.test",
+      clientSecret: "the-secret-of-the-app",
+    };
+
+    expect(
+      describeAgentSetup({ ...site, setup: welcome, emails, github: app }),
+    ).not.toContain("the-secret-of-the-app");
+  });
+
+  it("lists the repositories that the owner gave the app", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- If you are in a checkout of the repository, work there.",
+      "Then list the repositories that the owner gave the app:\n\n- `GET https://api.github.test/user/installations` lists the accounts where the app is installed.\n- For each one, `GET https://api.github.test/user/installations/<id>/repositories?per_page=100` lists its repositories. Read the next page while a page is full.",
+    );
+  });
+
+  it("sends the owner to install the app when their repository is not in the list", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "If the list is empty, or the owner says that their repository is not in it, the app is not installed on that repository. Ask the owner to add it at https://github.test/apps/skills-test/installations/new, wait for them, then list again.",
+    );
+  });
+
+  it("always asks the owner which repository to use, with the list", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "Then ask the owner which repository to use, and show them the list. If you have a reason to think that it is one of them, say which. Do not choose for them, not even when the list has one repository or when you are in a checkout of one, and do not go on before they answer. Only when they already named a repository of the list is it that one.",
+    );
+  });
+
+  it("works in the checkout when the agent is already in the repository that was chosen", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "- If you are in a checkout of the repository that the owner chose, work there.",
     );
   });
 
   it("clones the repository when the agent is somewhere else, where the owner can find the clone", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- If you are not, clone it and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
+      "- If you are not, clone it from `https://github.test/<owner>/<name>.git` and work in the clone. Put the clone in a new folder that the owner can find again: beside the project you are in, or inside the folder you are in when it is not a project. Never put it inside another project or in a temporary folder. If a checkout of the repository is already in that place, work in it and do not clone again. Cloning changes nothing on GitHub.",
     );
   });
 
-  it("lets an agent without git use its tools for github", () => {
+  it("does not take the folder the agent was started in for the codebase", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "- If you cannot run git but your tools for GitHub can read and change a repository, use them on it.",
+      "The folder you were started in is not the codebase, unless it is a checkout of that repository. When it is not, its files stay as they are, whatever they hold: do not use them for this setup, and do not change them.",
     );
   });
 
-  it("stops when the repository cannot be read, without working somewhere else", () => {
+  it("stops when github refuses, without working somewhere else", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "If you cannot read the repository, even with the owner, stop. Tell them the exact failure. GitHub answers the same way for a repository that does not exist and for one that you may not see: say so. Do not work in another codebase instead. They can also do the whole setup in the browser, without you: https://skills.test/",
+      "If GitHub refuses the sign-in or the repository, even with the owner, stop. Tell them the exact failure, without the token. Do not work in another codebase instead. They can also do the whole setup in the browser, without you: https://skills.test/",
     );
+  });
+
+  it("refuses to describe a setup that needs github without its app", () => {
+    expect(() =>
+      describeAgentSetup({ ...site, setup: welcome, emails }),
+    ).toThrow("the github app of the setup was not given");
+    expect(() =>
+      describeAgentSetup({ ...site, setup: onlyValues, emails }),
+    ).toThrow("the github app of the setup was not given");
   });
 
   it("uses the access to resend that the agent has", () => {
@@ -246,9 +290,9 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("asks for another repository when this one is not that app, even when the owner named it", () => {
+  it("asks for another repository when this one is not that app, even though the owner chose it", () => {
     expect(readStep(describeSetup(), "2. Check")).toContain(
-      "A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even when the owner named it. If it is not that app, tell the owner what it is, ask them which repository holds the app, and start again from step 1 with their answer.",
+      "A library, a command line tool, documentation, an empty repository or the code of the tool that serves this page is not that app, even though the owner chose it. If it is not that app, tell the owner what it is, ask them which repository holds the app, and go back to the list of step 1 with their answer.",
     );
   });
 
@@ -272,7 +316,7 @@ describe("describeAgentSetup", () => {
 
   it("asks for another repository when the code is missing and the task does not say to build it", () => {
     expect(readStep(describeSetup(), "2. Check")).toContain(
-      "If the code is not there and the task does not say to build it, tell the owner, ask them which repository holds it, and start again from step 1 with their answer.",
+      "If the code is not there and the task does not say to build it, tell the owner, ask them which repository holds it, and go back to the list of step 1 with their answer.",
     );
   });
 
@@ -462,6 +506,12 @@ describe("describeAgentSetup", () => {
     );
   });
 
+  it("pushes the branch and opens the pull request with the token of the app", () => {
+    expect(readStep(describeSetup(), "6. Open a pull request")).toContain(
+      "Push the branch to `https://github.test/<owner>/<name>.git` and open the pull request, both with the token of step 1: `POST https://api.github.test/repos/<owner>/<name>/pulls` with a `title`, the `head` branch, the `base` branch and a `body` opens it.",
+    );
+  });
+
   it("leaves the change on a pushed branch when no pull request can be opened", () => {
     expect(readStep(describeSetup(), "6. Open a pull request")).toContain(
       "- If you cannot open a pull request, leave the change on the branch, pushed when you can, and give the title and the description in your report.",
@@ -474,9 +524,18 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("reports the repository, the access and where it worked", () => {
+  it("reports the repository that was chosen, where it worked and the access to resend", () => {
     expect(readStep(describeSetup(), "7. Report")).toContain(
-      "- The repository, the access to GitHub you used, and where you worked: the checkout you were in, or a new clone and its folder.\n- The access to Resend you used: the MCP server, the CLI, or the name of the variable and where you found it. Never the key.",
+      "- The repository that the owner chose, and where you worked: the checkout you were in, or a new clone and its folder.\n- The access to Resend you used: the MCP server, the CLI, or the name of the variable and where you found it. Never the key.",
+    );
+  });
+
+  it("deletes the token of github before it reports", () => {
+    expect(readStep(describeSetup(), "7. Report")).toStartWith(
+      "7. Report\n\nDelete the file of the GitHub token first, if it is still there: nothing needs it anymore.\n\nTell the owner, briefly:",
+    );
+    expect(readStep(describeSetup(onlyResend), "4. Report")).toStartWith(
+      "4. Report\n\nTell the owner, briefly:",
     );
   });
 
@@ -503,9 +562,12 @@ describe("describeAgentSetup", () => {
     );
   });
 
-  it("says what to report when it stopped before the end", () => {
+  it("says what to report when it stopped before the end, without a secret", () => {
     expect(readStep(describeSetup(), "7. Report")).toContain(
-      "If you stopped before the end, tell them this instead: what stopped you",
+      "If you stopped before the end, tell them this instead: what stopped you, in the words of the failure when there is one, and never with a key or a token;",
+    );
+    expect(readStep(describeSetup(onlyResend), "4. Report")).toContain(
+      "in the words of the failure when there is one, and never with the key;",
     );
   });
 
@@ -555,10 +617,10 @@ describe("describeAgentSetup", () => {
       "5. Report",
     ]);
     expect(readStep(page, "1. Connect")).toContain(
-      "You need to read it: the values of step 3 come from it.",
+      "and the app lets you read that repository: the values of step 3 come from it. Use no other access to GitHub",
     );
     expect(readStep(page, "2. Check")).toContain(
-      "**The codebase.** The repository of step 1 must be the codebase of the owner's product: the values of step 3 come from it. If it is not, tell the owner what it is, ask them which repository holds their product, and start again from step 1 with their answer.",
+      "**The codebase.** The repository of step 1 must be the codebase of the owner's product: the values of step 3 come from it. If it is not, tell the owner what it is, ask them which repository holds their product, and go back to the list of step 1 with their answer.",
     );
     expect(page).not.toContain("pull request");
   });
