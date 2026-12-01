@@ -54,6 +54,10 @@ const SetupGithubPage = () => {
             apps/web/.env.local.
           </p>
 
+          <p className={styles.hint}>
+            it is public: any account or organization on github can install it.
+          </p>
+
           <label htmlFor="production" className={styles.hint}>
             production url, if the app is deployed
           </label>

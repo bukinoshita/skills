@@ -18,7 +18,9 @@ export const buildGithubManifest = ({
     hook_attributes: { url: `${home}/api/github/webhook`, active: false },
     redirect_url: `${origin}/api/setup/github/callback`,
     callback_urls: origins.map((each) => `${each}/api/auth/github/callback`),
-    public: false,
+    // GitHub lets a private app be installed only on the account that owns it.
+    // People install this one on their own account or on an organization.
+    public: true,
     default_permissions: {
       contents: "write",
       metadata: "read",
