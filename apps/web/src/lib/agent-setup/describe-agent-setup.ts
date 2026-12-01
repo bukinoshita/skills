@@ -221,7 +221,12 @@ const describeGithub = ({
       `- \`device_flow_disabled\`: the app does not let an agent sign in yet. Stop, and tell the owner: the people who run ${setupUrl} have to turn on "Enable Device Flow" in the settings of the GitHub app.`,
       "- Any other one: stop, and tell the owner the error as GitHub wrote it.",
     ].join("\n"),
-    "The token is a secret, and so is the rest of that file. Keep the file outside the repository, and delete it when the setup is done or when you stop. Never show the token, and never write it in the chat, in a commit, in a log or in the address of a git remote. Read it inside the commands that use it: the API of GitHub takes it in the header `Authorization: Bearer <token>`, and git takes it from a credential helper, as the password of the user `x-access-token`. It stops working after some hours: if GitHub answers 401 by then, sign in again.",
+    "The token is a secret, and so is the rest of that file. Keep the file outside the repository, and delete it when the setup is done or when you stop. Never show the token, and never write it in the chat, in a commit, in a log or in the address of a git remote. It stops working after some hours: if GitHub answers 401 by then, sign in again.",
+    "Read the token inside the commands that use it:",
+    [
+      "- The API of GitHub takes it in the header `Authorization: Bearer <token>`.",
+      "- Git takes it from a credential helper, as the password of the user `x-access-token`. Git may already have another helper, such as the one of `gh`, and that one would answer first. Set an empty `credential.helper` before yours in the same command: it drops the others.",
+    ].join("\n"),
     "Then list the repositories that the owner gave the app:",
     [
       `- \`GET ${apiUrl}/user/installations\` lists the accounts where the app is installed.`,

@@ -160,7 +160,13 @@ describe("describeAgentSetup", () => {
 
   it("keeps the token of github out of the chat, the commits and the remotes", () => {
     expect(readStep(describeSetup(), "1. Connect")).toContain(
-      "The token is a secret, and so is the rest of that file. Keep the file outside the repository, and delete it when the setup is done or when you stop. Never show the token, and never write it in the chat, in a commit, in a log or in the address of a git remote. Read it inside the commands that use it: the API of GitHub takes it in the header `Authorization: Bearer <token>`, and git takes it from a credential helper, as the password of the user `x-access-token`. It stops working after some hours: if GitHub answers 401 by then, sign in again.",
+      "The token is a secret, and so is the rest of that file. Keep the file outside the repository, and delete it when the setup is done or when you stop. Never show the token, and never write it in the chat, in a commit, in a log or in the address of a git remote. It stops working after some hours: if GitHub answers 401 by then, sign in again.",
+    );
+  });
+
+  it("gives the token to the api and to git, and to git from no other helper", () => {
+    expect(readStep(describeSetup(), "1. Connect")).toContain(
+      "Read the token inside the commands that use it:\n\n- The API of GitHub takes it in the header `Authorization: Bearer <token>`.\n- Git takes it from a credential helper, as the password of the user `x-access-token`. Git may already have another helper, such as the one of `gh`, and that one would answer first. Set an empty `credential.helper` before yours in the same command: it drops the others.",
     );
   });
 
