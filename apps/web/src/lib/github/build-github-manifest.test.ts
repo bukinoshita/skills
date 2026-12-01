@@ -15,8 +15,8 @@ describe("buildGithubManifest", () => {
     });
   });
 
-  it("creates an app that only its owner can install", () => {
-    expect(buildGithubManifest({ name: "skills", origin }).public).toBe(false);
+  it("creates an app that any account can install, an organization too", () => {
+    expect(buildGithubManifest({ name: "skills", origin }).public).toBe(true);
   });
 
   it("does not turn webhooks on", () => {
