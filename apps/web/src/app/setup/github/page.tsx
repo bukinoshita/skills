@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { fetchGithubAppVisibility } from "@/lib/github/fetch-github-app-visibility";
 import { getGithubUrls } from "@/lib/github/get-github-urls";
 import page from "../../page.module.css";
 import styles from "../../setup.module.css";
@@ -9,12 +10,16 @@ export const metadata: Metadata = {
   title: "github app — skills",
 };
 
-const SetupGithubPage = () => {
+const SetupGithubPage = async () => {
   if (process.env.NODE_ENV !== "development") {
     notFound();
   }
 
   const slug = process.env.GITHUB_APP_SLUG;
+  const { url, apiUrl } = getGithubUrls();
+  const visibility = slug
+    ? await fetchGithubAppVisibility(apiUrl, slug)
+    : undefined;
 
   return (
     <main className={page.main}>
@@ -26,13 +31,32 @@ const SetupGithubPage = () => {
             it is called {slug}, and its keys are in apps/web/.env.local.
           </p>
 
+          {visibility === "private" ? (
+            <>
+              <p className={styles.hint}>
+                it is private: only the account that owns it can install it. for
+                people to install it on their own account or on an organization,
+                choose "make public" under "advanced" in its settings.
+              </p>
+
+              <a
+                href={`${url}/settings/apps/${slug}/advanced`}
+                target="_blank"
+                rel="noreferrer"
+                className={styles.link}
+              >
+                make it public on github
+              </a>
+            </>
+          ) : null}
+
           <p className={styles.hint}>
             an agent signs in with it, once "enable device flow" is turned on in
             its settings. github leaves that to you.
           </p>
 
           <a
-            href={`${getGithubUrls().url}/settings/apps/${slug}`}
+            href={`${url}/settings/apps/${slug}`}
             target="_blank"
             rel="noreferrer"
             className={styles.link}
