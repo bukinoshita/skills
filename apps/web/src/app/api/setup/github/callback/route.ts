@@ -28,7 +28,8 @@ export const GET = async (request: Request): Promise<Response> => {
   }
 
   try {
-    const app = await convertGithubManifest(getGithubUrls().apiUrl, code);
+    const { url: githubUrl, apiUrl } = getGithubUrls();
+    const app = await convertGithubManifest(apiUrl, code);
     const entries = {
       GITHUB_APP_ID: String(app.id),
       GITHUB_APP_SLUG: app.slug,
@@ -50,6 +51,7 @@ export const GET = async (request: Request): Promise<Response> => {
 
     return renderDocument(
       `<p>the github app ${escapeHtml(app.slug)} is ready.</p>
+    <p>an agent signs in with it, once "enable device flow" is turned on in <a href="${escapeHtml(`${githubUrl}/settings/apps/${app.slug}`)}">its settings on github</a>.</p>
     <a href="/">back to skills</a>`,
     );
   } catch (error) {

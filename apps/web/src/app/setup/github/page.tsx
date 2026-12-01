@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { getGithubUrls } from "@/lib/github/get-github-urls";
 import page from "../../page.module.css";
 import styles from "../../setup.module.css";
 
@@ -24,6 +25,20 @@ const SetupGithubPage = () => {
           <p className={styles.hint}>
             it is called {slug}, and its keys are in apps/web/.env.local.
           </p>
+
+          <p className={styles.hint}>
+            an agent signs in with it, once "enable device flow" is turned on in
+            its settings. github leaves that to you.
+          </p>
+
+          <a
+            href={`${getGithubUrls().url}/settings/apps/${slug}`}
+            target="_blank"
+            rel="noreferrer"
+            className={styles.link}
+          >
+            open its settings on github
+          </a>
 
           <Link href="/" className={styles.link}>
             back to skills
